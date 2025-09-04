@@ -12,9 +12,9 @@ ccflags-y += -DRND_MAC_SUPPORT
 ccflags-y += -DATCMD_ASSERT
 ccflags-y += -DTCPACK_DELAY_SUPPORT
 ccflags-y += -DSIPC_SUPPORT
-ifeq ($(TARGET_BUILD_VARIANT),userdebug)
+#ifeq ($(strip $(BSP_BUILD_VARIANT)),userdebug)
 ccflags-y += -DCONFIG_SPRD_WCN_DEBUG
-endif
+#endif
 ccflags-y += -DSPLIT_STACK
 
 obj-$(CONFIG_SC2355_SIPC_WLAN)	+= sc2355_sipc_wlan.o
@@ -25,4 +25,4 @@ sc2355_sipc_wlan-objs += \
 		if_sc2355.o qos.o edma_test.o defrag.o ibss.o \
 		nan.o tracer.o rf_marlin3.o rtt.o api_version.o \
 		rnd_mac_addr.o debug.o txrx_buf_mm.o \
-		sipc_txrx_mm.o sipc_debug.o fcc.o
+		sipc_txrx_mm.o sipc_debug.o

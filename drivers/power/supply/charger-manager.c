@@ -58,22 +58,10 @@
 #define CM_CAPACITY_LEVEL_FULL			100
 #define CM_CAPACITY_LEVEL_CRITICAL_VOLTAGE	3200000
 #define CM_FAST_CHARGE_ENABLE_BATTERY_VOLTAGE	3400000
-/*Modify by add @yangsong for fastcharge enable current control on 2023/3/15 begin*/
-#if defined(ZCFG_FAST_CHARGE_ENABLE_CURRENT)
-#define CM_FAST_CHARGE_ENABLE_CURRENT		ZCFG_FAST_CHARGE_ENABLE_CURRENT
-#else
 #define CM_FAST_CHARGE_ENABLE_CURRENT		1200000
-#endif
-/*Modify by add @yangsong for fastcharge enable current control on 2023/3/15 end*/
 #define CM_FAST_CHARGE_ENABLE_THERMAL_CURRENT	1000000
 #define CM_FAST_CHARGE_DISABLE_BATTERY_VOLTAGE	3400000
-/*Modify by add @yangsong for fastcharge disable current control on 2023/3/15 begin*/
-#if defined(ZCFG_FAST_CHARGE_DISABLE_CURRENT)
-#define CM_FAST_CHARGE_DISABLE_CURRENT		ZCFG_FAST_CHARGE_DISABLE_CURRENT
-#else
 #define CM_FAST_CHARGE_DISABLE_CURRENT		1000000
-#endif
-/*Modify by add @yangsong for fastcharge disable current control on 2023/3/15 end*/
 #define CM_FAST_CHARGE_TRANSITION_CURRENT_1P5A	1500000
 #define CM_FAST_CHARGE_CURRENT_2A		2000000
 #define CM_FAST_CHARGE_VOLTAGE_9V		9000000
@@ -1498,10 +1486,8 @@ static bool is_full_charged(struct charger_manager *cm)
 				} else {
 					is_full = false;
 					adjust_fuel_cap(cm, CM_FORCE_SET_FUEL_CAP_FULL);
-#ifdef ZCFG_CHARGE_CALIBRATE/*xboxian add 修改平台默认未达到100%却提前达到截止电流电压时不停充，解决上报full事件异常*/
 					if (desc->trigger_cnt == 2)
 						cm_primary_charger_enable(cm, false);
-#endif					
 				}
 				cm->desc->force_set_full = true;
 			} else {

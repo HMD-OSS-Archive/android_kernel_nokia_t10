@@ -392,11 +392,8 @@ static int sprdwl_rx_work_queue(void *data)
 			}
 next:
 			/* Marlin3 should release buffer by ourself */
-			if (msg->tran_data) {
+			if (msg->tran_data)
 				sprdwl_free_data(msg->tran_data, msg->buffer_type);
-				msg->tran_data = NULL;
-				msg->data = NULL;
-			}
 
 			sprdwl_dequeue_msg_buf(msg, &rx_if->rx_list);
 		}
@@ -460,15 +457,14 @@ void sprdwl_rx_flush_buffer(void *intf)
 	if (rx_if->addr_trans_head != NULL)
 		if_tx_addr_trans_free(intf);
 
+	mm_flush_buffer(mm_entry);
+
 	if (SPRDWL_HW_SIPC == ((struct sprdwl_intf *)intf)->priv->hw_type) {
 #ifdef SIPC_SUPPORT
 		wl_err("%s:flush sipc rx buffer\n", __func__);
 		sipc_mm_rx_buf_flush((struct sprdwl_intf *)intf);
 #endif
 	}
-
-	mm_flush_buffer(mm_entry);
-
 }
 
 #ifdef SC2355_RX_NAPI

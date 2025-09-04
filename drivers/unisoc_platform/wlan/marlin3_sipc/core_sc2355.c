@@ -815,53 +815,6 @@ void config_wifi_ddr_priority(struct platform_device *pdev)
 	temp = readb_relaxed((void *)(ipa_qos_remap + 1));
 	wl_info("%s write ipa_qos: %x\n", __func__, temp);
 }
-extern struct throughput_sta throughput_static;
-
-static void tp_recovery_timer_func(struct timer_list *t)
-{
-	if(time_before(jiffies, throughput_static.last_time +  msecs_to_jiffies(1500)) 
-		|| time_before(jiffies, throughput_static.rx_last_time +  msecs_to_jiffies(1500))){
-		/*during data transfer, restart timer to check after 3s*/
-        	mod_timer(&throughput_static.tp_recovery_timer, jiffies + (TP_RECOVERY_TIMEOUT * HZ / 1000));
-	}else{
-	        /*duing 1.5s last_time and rx_last_time not update, its means not in data transfer, set cpu freq to normal now*/
-		if(throughput_static.disable_pd_flag || throughput_static.rx_disable_pd_flag){ 
-			spin_lock_bh(&throughput_static.lock);
-	        	throughput_static.tx_bytes = 0;
-        		throughput_static.disable_pd_flag = false;
-        		throughput_static.rx_bytes = 0;
-        		throughput_static.rx_disable_pd_flag = false;
-			sprdwcn_bus_pm_qos_set(WIFI_TX_HIGH_THROUGHPUT, false);
-			sprdwcn_bus_pm_qos_set(WIFI_RX_HIGH_THROUGHPUT, false);
-			spin_unlock_bh(&throughput_static.lock);
-		}
-	}
-}
-
-void sc2355_sipc_throughput_static_init(void)
-{
-	spin_lock_init(&throughput_static.lock);
-	spin_lock_bh(&throughput_static.lock);
-	throughput_static.tx_bytes = 0;
-	throughput_static.last_time = jiffies;
-	throughput_static.disable_pd_flag = false;
-	throughput_static.rx_bytes = 0;
-	throughput_static.rx_last_time = jiffies;
-	throughput_static.rx_disable_pd_flag = false;
-	pm_qos_add_request(&throughput_static.pm_qos_request_idle,
-			   PM_QOS_CPU_DMA_LATENCY, PM_QOS_CPU_DMA_LAT_DEFAULT_VALUE);
-        timer_setup(&throughput_static.tp_recovery_timer,
-		tp_recovery_timer_func, 0);
-	spin_unlock_bh(&throughput_static.lock);
-}
-
-void sc2355_sipc_throughput_static_deinit(void)
-{
-	spin_lock_bh(&throughput_static.lock);
-	pm_qos_remove_request(&throughput_static.pm_qos_request_idle);
-	del_timer_sync(&throughput_static.tp_recovery_timer);
-	spin_unlock_bh(&throughput_static.lock);
-}
 
 static int sprdwl_probe(struct platform_device *pdev)
 {
@@ -971,7 +924,6 @@ static int sprdwl_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	sc2355_sipc_throughput_static_init();
 	wl_info("%s Power on wcn (%d time)\n", __func__, atomic_read(&intf->power_cnt));
 	ret = sprdwl_chip_set_power(intf, true);
 	if (ret) {
@@ -1047,7 +999,6 @@ static int sprdwl_remove(struct platform_device *pdev)
 	sprdwl_notify_deinit(priv);
 	sprdwl_core_deinit(priv);
 	sprdwl_tx_deinit(intf);
-	sc2355_sipc_throughput_static_deinit();
 	sprdwl_rx_deinit(intf);
 #ifdef SIPC_SUPPORT
 	sprdwl_sipc_txrx_buf_deinit(intf);

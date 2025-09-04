@@ -49,7 +49,7 @@
 #include "sprd-asoc-common.h"
 #include "sprd-codec.h"
 #include "sprd-headset.h"
-
+#include <soc/sprd/board.h>
 #define SOC_REG(r) ((unsigned short)(r))
 #define FUN_REG(f) ((unsigned short)(-((f) + 1)))
 #include "aud_topa_rf.h"
@@ -886,66 +886,15 @@ static int das_dc_os_event(struct snd_soc_dapm_widget *w,
 
 	return 0;
 }
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-static int dmic0_clk_event(struct snd_soc_dapm_widget *w,
-			   struct snd_kcontrol *kcontrol, int event)
-{
-	struct snd_soc_component *codec = snd_soc_dapm_to_component(w->dapm);
-	printk("%s ysong enter\n",__func__);
-	sp_asoc_pr_dbg("%s, %s\n", w->name, get_event_name(event));
-	switch (event) {
-	case SND_SOC_DAPM_PRE_PMU:
-		snd_soc_component_update_bits(codec, SOC_REG(AUD_DMIC_CTL),
-				    ADC_DMIC_CLK_MODE(0x3),
-				    ADC_DMIC_CLK_MODE(0x2));
-		break;
-	case SND_SOC_DAPM_POST_PMD:
-		snd_soc_component_update_bits(codec, SOC_REG(AUD_DMIC_CTL),
-				    ADC_DMIC_CLK_MODE(0x3),
-				    ADC_DMIC_CLK_MODE(0));
-		break;
-	default:
-		WARN_ON(1);
-		break;
-	}
-	return 0;
-}
-static int dmic1_clk_event(struct snd_soc_dapm_widget *w,
-			   struct snd_kcontrol *kcontrol, int event)
-{
-	struct snd_soc_component *codec = snd_soc_dapm_to_component(w->dapm);
-	sp_asoc_pr_dbg("%s, %s\n", w->name, get_event_name(event));
-	switch (event) {
-	case SND_SOC_DAPM_PRE_PMU:
-		snd_soc_component_update_bits(codec, SOC_REG(AUD_DMIC_CTL),
-				    ADC1_DMIC_CLK_MODE(0x3),
-				    ADC1_DMIC_CLK_MODE(0x2));
-		break;
-	case SND_SOC_DAPM_POST_PMD:
-		snd_soc_component_update_bits(codec, SOC_REG(AUD_DMIC_CTL),
-				    ADC1_DMIC_CLK_MODE(0x3),
-				    ADC1_DMIC_CLK_MODE(0));
-		break;
-	default:
-		WARN_ON(1);
-		break;
-	}
-	return 0;
-}
-#endif//ZCFG_DOUBLE_DIGITAL_MIC
+
 static int dacs_switch_event(struct snd_soc_dapm_widget *w,
 			struct snd_kcontrol *kcontrol, int event)
 {
 	int ret = 0;
 	struct snd_soc_component *codec = snd_soc_dapm_to_component(w->dapm);
 
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-	sp_asoc_pr_dbg("%s wname %s, %s\n", __func__, w->name,
-		get_event_name(event));
-#else
 	sp_asoc_pr_dbg("%s Event is %s\n", __func__,
 		get_event_name(event));
-#endif
 	switch (event) {
 	case SND_SOC_DAPM_PRE_PMU:
 		snd_soc_component_update_bits(codec, SOC_REG(ANA_CDC17),
@@ -1650,12 +1599,8 @@ static int analog_power_event(struct snd_soc_dapm_widget *w,
 {
 	struct snd_soc_component *codec = snd_soc_dapm_to_component(w->dapm);
 	int ret = 0;
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-	sp_asoc_pr_dbg("%s wname %s, %s\n", __func__, w->name,
-		       get_event_name(event));
-#else
+
 	sp_asoc_pr_dbg("%s Event is %s\n", __func__, get_event_name(event));
-#endif 
 
 	switch (event) {
 	case SND_SOC_DAPM_PRE_PMU:
@@ -1719,15 +1664,8 @@ static int chan_event(struct snd_soc_dapm_widget *w,
 	struct snd_soc_component *codec = snd_soc_dapm_to_component(w->dapm);
 	struct sprd_codec_priv *sprd_codec = snd_soc_component_get_drvdata(codec);
 
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-	sp_asoc_pr_info("wname %s, sname %s, %s %s\n", w->name, w->sname,
-			sprd_codec_chan_get_name(chan_id),
- 			STR_ON_OFF(on));
-#else
 	sp_asoc_pr_info("%s %s\n", sprd_codec_chan_get_name(chan_id),
 			STR_ON_OFF(on));
-#endif 
-
 	sprd_codec_sample_rate_setting(sprd_codec);
 
 	return 0;
@@ -2016,12 +1954,7 @@ static int hp_depop_event(struct snd_soc_dapm_widget *w,
 static int hp_buf_event(struct snd_soc_dapm_widget *w,
 			    struct snd_kcontrol *kcontrol, int event)
 {
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-	sp_asoc_pr_dbg("%s wname %s %s\n", __func__, w->name,
-		       get_event_name(event));
-#else
 	sp_asoc_pr_dbg("%s Event is %s\n", __func__, get_event_name(event));
-#endif
 
 	sprd_codec_wait(10);
 	return 0;
@@ -2732,19 +2665,10 @@ static const struct snd_soc_dapm_widget sprd_codec_dapm_widgets[] = {
 	SND_SOC_DAPM_INPUT("DMIC1 Pin"),
 
 	/* add DMIC */
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-	SND_SOC_DAPM_PGA_S("DMIC Switch", 3, SOC_REG(AUD_DMIC_CTL),
-		ADC_DMIC_EN, 0, dmic0_clk_event,
-			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
-	SND_SOC_DAPM_PGA_S("DMIC1 Switch", 3, SOC_REG(AUD_DMIC_CTL),
-		 ADC1_DMIC1_EN, 0, dmic1_clk_event,
-			   SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
-#else
 	SND_SOC_DAPM_PGA_S("DMIC Switch", 3, SOC_REG(AUD_DMIC_CTL),
 		ADC_DMIC_EN, 0, NULL, 0),
 	SND_SOC_DAPM_PGA_S("DMIC1 Switch", 3, SOC_REG(AUD_DMIC_CTL),
 		ADC1_DMIC1_EN, 0, NULL, 0),
-#endif
 	SND_SOC_DAPM_SWITCH("ADC-DAC Adie Loop",
 		SND_SOC_NOPM, 0, 0, &loop_controls[0]),
 	SND_SOC_DAPM_SWITCH("ADC1-DAC Adie Loop",
@@ -2967,10 +2891,6 @@ static const struct snd_soc_dapm_route sprd_codec_intercon[] = {
 	//{"DAC", NULL, "ADC1-DAC Digital Loop post"},
 
 	/* DMIC0 */
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-	{"DMIC Pin", NULL, "MICBIAS1"},
-    {"DMIC Pin", NULL, "MICBIAS2"},
-#endif
 	{"DMIC Switch", NULL, "DMIC Pin"},
 	{"Digital ADC In Sel", "DMIC", "DMIC Switch"},
 	/* DMIC1 */

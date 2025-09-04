@@ -2074,14 +2074,12 @@ static int sprdwl_vendor_get_support_feature(struct wiphy *wiphy,
 		wl_info("Tx power supported\n");
 		feature |= WIFI_FEATURE_TX_TRANSMIT_POWER;
 	}
-#if 0
 	/*bit 24:Enable/Disable control roaming*/
 	if ((priv->fw_capa & SPRDWL_CAPA_11R_ROAM_OFFLOAD) &&
 		(priv->fw_capa & SPRDWL_CAPA_GSCAN)) {
 		wl_info("ROAMING offload supported\n");
 		feature |= WIFI_FEATURE_CONTROL_ROAMING;
 	}
-#endif
 	/*bit 25:Support Probe IE white listing*/
 	if (priv->fw_capa & SPRDWL_CAPA_IE_WHITELIST) {
 		wl_info("Probe IE white listing supported\n");

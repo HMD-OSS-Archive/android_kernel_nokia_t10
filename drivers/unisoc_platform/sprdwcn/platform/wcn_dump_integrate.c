@@ -19,7 +19,6 @@
 #include "loopcheck.h"
 #include "../include/wcn_dbg.h"
 #include "gnss_dump.h"
-#include "wcn_debug_bus.h"
 
 /* SUB_NAME len not more than 15 bytes */
 #define UMW2631_WCN_DUMP_VERSION_SUB_NAME "SIPC_26xx"
@@ -699,7 +698,7 @@ u32 mdbg_check_gnss_poweron(void)
 
 }
 
-static int btwf_dump_mem(enum wcn_source_type type)
+static int btwf_dump_mem(void)
 {
 	u32 cp2_status = 0;
 	phys_addr_t sleep_addr;
@@ -725,11 +724,6 @@ static int btwf_dump_mem(enum wcn_source_type type)
 			WCN_INFO("Dump need prerequisite!\n");
 			return 0;
 		}
-	}
-
-	if (type == WCN_SOURCE_GNSS && wcn_platform_chip_type() == WCN_PLATFORM_TYPE_SHARKL3) {
-		mdbg_cpu_reset();//only soft reset not reset release
-		return 0;
 	}
 
 	mdbg_hold_cpu();
@@ -768,32 +762,13 @@ static int btwf_dump_mem(enum wcn_source_type type)
 	return 0;
 }
 
-/*
- *9863a dump,if gnss and btwf both hold cpu,the dump will very slowly.this time kernel log will has scheedule_timeout
- * now dump only dump the source type
- *
- */
-void mdbg_dump_mem_integ(enum wcn_source_type type)
+void mdbg_dump_mem_integ(void)
 {
-	/* print debugbus information beforce dump for debugging */
-	if (wcn_platform_chip_type() == WCN_PLATFORM_TYPE_QOGIRL6)
-		debug_bus_show("WCN Assert");
-	if (wcn_platform_chip_type() == WCN_PLATFORM_TYPE_SHARKL3) {
-		if (type == WCN_SOURCE_GNSS) {
-			/* dump gnss */
-			gnss_dump_mem(0);
-			/* dump btwf */
-			btwf_dump_mem(type);//only send sleep ,not dump btwf
-		} else {
-			/* dump btwf */
-			btwf_dump_mem(type);
-		}
-	} else {
-		 /* dump gnss */
-		gnss_dump_mem(0);
-		/* dump btwf */
-		btwf_dump_mem(type);
-	}
+	/* dump gnss */
+	gnss_dump_mem(0);
+
+	/* dump btwf */
+	btwf_dump_mem();
 	wcn_sipc_mdbg_debug_show();
 }
 

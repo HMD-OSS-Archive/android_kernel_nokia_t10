@@ -9,7 +9,6 @@
 * as published by the Free Software Foundation.
 */
 
-#include <linux/limits.h>
 #include "common/common.h"
 #include "common/iface.h"
 #include "rtt.h"
@@ -721,10 +720,6 @@ int sc2355_rtt_event(struct sprd_vif *vif, u8 *data, u16 len)
 		rtt_event_end(priv);
 		break;
 	case RTT_PER_DEST_RES:
-		if (len < sizeof(struct rtt_per_dest_res)) {
-			netdev_err(vif->ndev, "%s: invalid data len\n", __func__);
-			return -1;
-		}
 		res = (struct rtt_per_dest_res *)data;
 		rtt_event_per_dest_res(priv, res);
 		break;
@@ -746,12 +741,6 @@ int sc2355_rtt_get_capabilities(struct wiphy *wiphy, struct wireless_dev *wdev,
 	int ret = 0;
 	struct sk_buff *skb;
 	struct nlattr *attr;
-
-	if (U16_MAX < (sizeof(struct cmd_rtt) + len) || len <= 0) {
-		netdev_err(vif->ndev,
-			   "%s: param data len is invalid\n", __func__);
-		return -EINVAL;
-	}
 
 	/* get the capabilities from the FW */
 	msg = get_cmdbuf(vif->priv, vif, sizeof(struct cmd_rtt) + len, CMD_RTT);
@@ -911,14 +900,6 @@ int sc2355_rtt_abort_session(struct wiphy *wiphy, struct wireless_dev *wdev,
 			   "%s: FTM session not started\n", __func__);
 		return -EAGAIN;
 	}
-
-	/* bug 2028856, hackerone 1701183 */
-	if (U16_MAX < (sizeof(struct cmd_rtt) + len) || len <= 0) {
-		netdev_err(vif->ndev,
-			   "%s: param data len is invalid\n", __func__);
-		return -EINVAL;
-	}
-
 	/* send cancel range request */
 	msg = sc2355_get_cmdbuf(priv, vif, sizeof(struct cmd_rtt) + len,
 				CMD_RTT, SPRD_HEAD_NORSP, GFP_KERNEL);

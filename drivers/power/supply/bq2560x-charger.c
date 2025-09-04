@@ -1397,8 +1397,8 @@ static int bq2560x_charger_usb_change(struct notifier_block *nb,
 	 * only master should do work when vbus change.
 	 * let info->limit = limit, slave will online, too.
 	 */
-	//if (info->role == BQ2560X_ROLE_SLAVE)
-		//return NOTIFY_OK;
+	if (info->role == BQ2560X_ROLE_SLAVE)
+		return NOTIFY_OK;
 
 	if (!info->pd_hard_reset) {
 		info->limit = limit;
@@ -1957,8 +1957,8 @@ static void bq2560x_charger_detect_status(struct bq2560x_charger_info *info)
 	 * due to charging in shut down will check each psy
 	 * whether online or not, so let info->limit = min.
 	 */
-	//if (info->role == BQ2560X_ROLE_SLAVE)
-		//return;
+	if (info->role == BQ2560X_ROLE_SLAVE)
+		return;
 	schedule_work(&info->work);
 }
 

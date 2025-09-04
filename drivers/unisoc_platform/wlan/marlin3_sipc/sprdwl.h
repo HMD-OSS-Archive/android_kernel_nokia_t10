@@ -136,6 +136,7 @@ struct sprdwl_vif {
 	u8 wps_flag;
 	bool has_rand_mac;
 	u8 random_mac[ETH_ALEN];
+	unsigned int dis_random_flag;
 };
 
 enum sprdwl_hw_type {
@@ -280,9 +281,6 @@ struct sprdwl_priv {
 	int is_screen_off;
 	u8 tx_mgmt_status;
 	unsigned int rand_mac_flag;
-
-	/* power backoff flag */
-	atomic_t power_back_off;
 };
 
 struct sprdwl_eap_hdr {

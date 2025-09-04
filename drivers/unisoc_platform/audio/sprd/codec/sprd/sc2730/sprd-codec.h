@@ -13,7 +13,6 @@
 #define __SPRD_CODEC_2730_H
 
 #include "sprd-audio-sc2730.h"
-#include <soc/sprd/board.h>
 
 #define SPRD_CODEC_RATE_8000   10
 #define SPRD_CODEC_RATE_9600   9
@@ -89,18 +88,10 @@
 #define DAC_MUTE_D		0
 
 /*AUD_DMIC_CTL*/
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-#define ADC_DMIC_CLK_MODE(x)                 (((x) & GENMASK(1, 0)))
-#else
 #define ADC_DMIC_CLK_MODE	0
-#endif
 #define ADC_DMIC_CLK_MODE_MASK	0x3
 #define ADC_DMIC_LR_SEL		2
-#ifdef ZCFG_DOUBLE_DIGITAL_MIC
-#define ADC1_DMIC_CLK_MODE(x)                 (((x) & GENMASK(1, 0)) << 3)
-#else
 #define ADC1_DMIC_CLK_MODE	3
-#endif
 #define ADC1_DMIC_CLK_MODE_MASK	0x3
 #define ADC1_DMIC_LR_SEL	5
 #define ADC_DMIC_EN		6

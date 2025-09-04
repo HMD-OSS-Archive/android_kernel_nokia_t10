@@ -1061,7 +1061,7 @@ retry:
 					mmc_remove_card(card);
 				goto retry;
 			}
-			goto cont;
+			goto done;
 		}
 	}
 
@@ -1098,7 +1098,6 @@ retry:
 		}
 	}
 
-cont:
 	if (host->cqe_ops && !host->cqe_enabled) {
 		err = host->cqe_ops->cqe_enable(host, card);
 		if (!err) {
@@ -1116,7 +1115,7 @@ cont:
 		err = -EINVAL;
 		goto free_card;
 	}
-
+done:
 	host->card = card;
 	return 0;
 

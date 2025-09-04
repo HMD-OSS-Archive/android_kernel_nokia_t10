@@ -15,7 +15,6 @@
 #include <linux/fs.h>
 #ifdef CONFIG_WCN_INTEG
 #include "gnss.h"
-#include "wcn_integrate.h"
 #endif
 #include <linux/kthread.h>
 #include <linux/printk.h>
@@ -36,8 +35,21 @@
 #include "gnss_dump.h"
 #include "wcn_gnss_dump.h"
 
-void debug_bus_show(char *show);
 
+enum {
+	REGMAP_AON_APB = 0x0,	/* AON APB */
+	REGMAP_PMU_APB,
+	/*
+	 * NOTES:SharkLE use it,but PIKE2 not.
+	 * We should config the DTS for PIKE2 also.
+	 */
+	REGMAP_PUB_APB, /* SharkLE only:for ddr offset */
+	REGMAP_ANLG_WRAP_WCN,
+	REGMAP_ANLG_PHY_G5, /* SharkL3 only */
+	REGMAP_ANLG_PHY_G6, /* SharkLE only */
+	REGMAP_WCN_REG,	/* SharkL3 only:0x403A 0000 */
+	REGMAP_TYPE_NR,
+};
 
 #define GNSS_DUMP_END_STRING "gnss_memdump_finish"
 #ifdef CONFIG_WCN_INTEG
@@ -160,23 +172,10 @@ static struct cp_reg_dump cp_reg[] = {
 #define GNSS_DUMP_REG_NUMBER 4
 #endif
 static char gnss_dump_level; /* 0: default, all, 1: only data, pmu, aon */
-extern struct wcn_device_manage s_wcn_device;
+
 #endif
 
 #ifdef CONFIG_WCN_INTEG
-static u32 cgm_gnss_clk_gate_en = 1;
-#define CGM_GNSS_MTX_GATE_EN 0x2
-void gnss_set_clk_gate_en(u32 flag)
-{
-	cgm_gnss_clk_gate_en = flag;
-}
-
-u32 gnss_get_clk_gate_en(void)
-{
-	GNSSDUMP_INFO("cgm_gnss_clk_gate_en=%x\n", cgm_gnss_clk_gate_en);
-	return cgm_gnss_clk_gate_en;
-}
-
 static void gnss_write_data_to_phy_addr(phys_addr_t phy_addr,
 					      void *src_data, u32 size)
 {
@@ -570,55 +569,15 @@ static int gnss_dump_share_memory(u32 len)
 #endif
 	return 0;
 }
-
-static int gnss_dump_dummy(int len)
-{
-	void  *apreg_buffer = NULL;
-	int count;
-
-	apreg_buffer = vmalloc(len);
-	if (!apreg_buffer)
-		return -2;
-	memset(apreg_buffer, 0xAA, len);
-	count = gnss_dump_data(apreg_buffer, len);
-	vfree(apreg_buffer);
-	if (count != len) {
-		GNSSDUMP_ERR("%s failed size is %d\n", __func__, count);
-		return -1;
-	}
-	GNSSDUMP_INFO("%s %d ok!\n", __func__, count);
-	return 0;
-}
-
 static int gnss_integrated_dump_mem(void)
 {
 	int ret = 0;
-	int dummy_len = 0;
-	uint gnss_sleep_flag = 0;
 
 	GNSSDUMP_INFO("gnss_dump_mem entry\n");
 
-	if (wcn_platform_chip_type() == WCN_PLATFORM_TYPE_QOGIRL6) {
-		debug_bus_show("GNSS DUMP READ DEBUGBUS");
-		gnss_sleep_flag = (!(gnss_get_clk_gate_en()&CGM_GNSS_MTX_GATE_EN))
-			&& (gnss_sys_is_deepsleep_status(s_wcn_device.gnss_device));
-		if (!gnss_sleep_flag)
-			gnss_hold_cpu();
-	} else if (wcn_platform_chip_type() == WCN_PLATFORM_TYPE_SHARKL3) {
+	if (wcn_platform_chip_type() == WCN_PLATFORM_TYPE_QOGIRL6)
 		gnss_hold_cpu();
-	} else {
-		GNSSDUMP_INFO("%s not hold cpu\n", __func__);
-	}
-
 	ret = gnss_dump_share_memory(GNSS_SHARE_MEMORY_SIZE);
-	if (wcn_platform_chip_type() == WCN_PLATFORM_TYPE_QOGIRL6) {
-		if (gnss_sleep_flag) {
-			dummy_len = 32768+131072+84+740+1068+100;
-			ret = gnss_dump_dummy(dummy_len);
-			GNSSDUMP_INFO("%s : gnss only dump DDR/SIPC data!!!\n", __func__);
-			return ret;
-		}
-	}
 	gnss_dump_iram();
 	gnss_dump_register();
 	GNSSDUMP_INFO("%s finish\n", __func__);

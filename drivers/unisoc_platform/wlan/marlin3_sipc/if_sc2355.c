@@ -28,7 +28,6 @@
 #include "sipc_txrx_mm.h"
 #endif
 
-#define DISABLE_PD_THRESHOLD (25 * 0x100000)  //200Mbit/s  or 25Mbyte/s
 
 #define INIT_INTF_SC2355(num, type, out, interval, bsize, psize, max,\
 			 threshold, time, in_irq, pending, pop, push, complete, suspend) \
@@ -37,7 +36,6 @@
 .rx_threshold = threshold, .timeout = time, .cb_in_irq = in_irq, .max_pending = pending,\
 .pop_link = pop, .push_link = push, .tx_complete = complete, .power_notify = suspend }
 
-struct throughput_sta throughput_static;
 struct sprdwl_intf_sc2355 g_intf_sc2355;
 struct sprdwl_intf *g_intf;
 
@@ -57,6 +55,7 @@ static unsigned int chn_rx_push_fail[8];
 
 #define INTF_IS_SIPC \
 	(get_intf()->priv->hw_type == SPRDWL_HW_SIPC)
+
 
 void sprdwl_hex_dump(unsigned char *name,
 		     unsigned char *data, unsigned short len)
@@ -776,7 +775,7 @@ unsigned char sprdwl_find_lut_index(struct sprdwl_intf *intf,
 {
 	unsigned char i;
 
-	if (is_zero_ether_addr(intf->skb_da))/*TODO*/
+	if (intf->skb_da == NULL)/*TODO*/
 		goto out;
 
 	wl_debug("%s,bssid: %02x:%02x:%02x:%02x:%02x:%02x\n", __func__,
@@ -897,7 +896,7 @@ int sprdwl_intf_fill_msdu_dscr(struct sprdwl_vif *vif,
 #endif
 	}
 
-	memcpy(dev->skb_da, skb->data, ETH_ALEN);
+	dev->skb_da = skb->data;
 
 	lut_index = sprdwl_find_lut_index(dev, vif);
 
@@ -1054,7 +1053,7 @@ int sprdwl_intf_fill_msdu_dscr_test(struct sprdwl_priv *priv,
 			return 0;
 		}
 	}
-	memcpy(intf->skb_da, skb->data, ETH_ALEN);
+	intf->skb_da = skb->data;
 	lut_index = sprdwl_find_index_using_addr(intf);
 	skb_push(skb, sizeof(struct tx_msdu_dscr) + offset);
 	dscr = (struct tx_msdu_dscr *)(skb->data);
@@ -1317,6 +1316,15 @@ static int sprdwl_sc2355_rx_handle(int chn, struct mbuf_t *head, struct mbuf_t *
 		msg->data = msg->tran_data + intf->hif_offset;
 		//pos->buf = NULL;
 
+		if (intf->priv->hw_type == SPRDWL_HW_SIPC) {
+#ifdef SIPC_SUPPORT
+			msg->buffer_type = SPRDWL_RSERVE_MEM;
+			msg->tran_data = sipc_fill_mbuf(pos->buf, pos->len);
+			msg->data = msg->tran_data;
+#endif
+		}
+		sprdwl_queue_msg_buf(msg, &rx_if->rx_list);
+
 		/*add this for debugging cmd timeout*/
 #ifdef SIPC_SUPPORT
 		if (SIPC_WIFI_CMD_RX == chn &&
@@ -1326,20 +1334,7 @@ static int sprdwl_sc2355_rx_handle(int chn, struct mbuf_t *head, struct mbuf_t *
 			sprdwl_hex_dump("CMD", (unsigned char *)(msg->data), 12);
 			wl_info("%s rsp_event_cnt %d\n", __func__, rx_if->rsp_event_cnt);
 		}
-
-		if (intf->priv->hw_type == SPRDWL_HW_SIPC) {
-			msg->buffer_type = SPRDWL_RSERVE_MEM;
-			msg->tran_data = sipc_fill_mbuf(pos->buf, pos->len);
-			msg->data = msg->tran_data;
-		}
-
-		if (msg->tran_data == NULL) {
-			wl_err("%s tran_data is NULL!\n", __func__);
-			sprdwl_free_msg_buf(msg, &rx_if->rx_list);
-			continue;
-		}
 #endif
-		sprdwl_queue_msg_buf(msg, &rx_if->rx_list);
 	}
 
 #if 0
@@ -1867,16 +1862,6 @@ int sprdwl_suspend_resume_handle(int chn, int mode)
 		return -EBUSY;
 	}
 
-	if (throughput_static.disable_pd_flag || throughput_static.rx_disable_pd_flag) {
-		spin_lock(&throughput_static.lock);
-		throughput_static.disable_pd_flag = false;
-		throughput_static.rx_disable_pd_flag = false;
-		//allow core powerdown
-          	sprdwcn_bus_pm_qos_set(WIFI_TX_HIGH_THROUGHPUT, false);
-          	sprdwcn_bus_pm_qos_set(WIFI_RX_HIGH_THROUGHPUT, false);
-		spin_unlock(&throughput_static.lock);
-	}
-
 	if (mode == 0) {
 		if (atomic_read(&tx_msg->tx_list_qos_pool.ref) > 0 ||
 			atomic_read(&tx_msg->tx_list_cmd.ref) > 0 ||
@@ -2227,39 +2212,12 @@ void sprdwl_tx_delba(struct sprdwl_intf *intf,
 	sprdwl_put_vif(vif);
 }
 
-void sprdwl_throughput_performance(unsigned long len)
-{ 
-        throughput_static.rx_bytes += len;	
-	if (time_after(jiffies, throughput_static.rx_last_time +  msecs_to_jiffies(1000))) {
-		spin_lock(&throughput_static.lock);
-        	throughput_static.rx_last_time = jiffies;
-                if (throughput_static.rx_bytes >= DISABLE_PD_THRESHOLD) {
-                	if (!throughput_static.rx_disable_pd_flag) {
-                                throughput_static.rx_disable_pd_flag = true;
-				mod_timer(&throughput_static.tp_recovery_timer, jiffies + (TP_RECOVERY_TIMEOUT * HZ / 1000));
-                                // forbid core powerdown
-                                sprdwcn_bus_pm_qos_set(WIFI_RX_HIGH_THROUGHPUT, true);
-                	 }
-                } else {
-                        if (throughput_static.rx_disable_pd_flag) {
-				del_timer_sync(&throughput_static.tp_recovery_timer);
-                                throughput_static.rx_disable_pd_flag = false;
-                                sprdwcn_bus_pm_qos_set(WIFI_RX_HIGH_THROUGHPUT, false);
-
-                        }
-                }
-                throughput_static.rx_bytes = 0;
-		spin_unlock(&throughput_static.lock);
-        }
-}
-
 void sprdwl_count_rx_tp(struct sprdwl_intf *intf, int len)
 {
 	unsigned long long timeus = 0;
 	struct sprdwl_rx_if *rx_if = (struct sprdwl_rx_if *)intf->sprdwl_rx;
 
 	rx_if->rx_total_len += len;
-        sprdwl_throughput_performance(len); 	
 	if (rx_if->rx_total_len == len) {
 		rx_if->rxtimebegin = ktime_get();
 		return;

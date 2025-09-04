@@ -185,8 +185,6 @@ static void mmc_queue_setup_discard(struct request_queue *q,
 	max_discard = mmc_calc_max_discard(card);
 	if (!max_discard)
 		return;
-	
-	max_discard = UINT_MAX;//add by xboxian for [SPCSS01083795]A12大版本合入解决mmc擦除性能慢的问题，A13展锐已默认合入
 
 	blk_queue_flag_set(QUEUE_FLAG_DISCARD, q);
 	blk_queue_max_discard_sectors(q, max_discard);

@@ -4,6 +4,7 @@
 #include <misc/wcn_integrate_platform.h>
 #include "rf.h"
 #include "wcn_glb.h"
+#include "wcn_debug_bus.h"
 
 #define WCN_BTWF_FILENAME "wcnmodem"
 #define WCN_GNSS_FILENAME "gpsgl"
@@ -35,8 +36,7 @@
 #define WCN_MARLIN_BTWIFI_MASK 0x05
 #define WCN_GNSS_MASK BIT(WCN_GNSS)
 #define WCN_GNSS_BD_MASK BIT(WCN_GNSS_BD)
-#define WCN_GNSS_GAL_MASK BIT(WCN_GNSS_GAL)
-#define WCN_GNSS_ALL_MASK (WCN_GNSS_MASK | WCN_GNSS_BD_MASK | WCN_GNSS_GAL_MASK)
+#define WCN_GNSS_ALL_MASK (WCN_GNSS_MASK | WCN_GNSS_BD_MASK)
 
 #define WCN_SYS_POWERON_WAKEUP_POLLING_COUNT (256) /* 256 * 10us */
 #define WCN_SYS_DEEPSLEEP_POLLING_COUNT (256) /* 256 * 10us */
@@ -190,19 +190,6 @@ enum flag_emmc_or_ufs {
 	emmc = 1
 };
 
-#define DEBUGBUS_VALID_LEN 5100
-struct wcn_debug_bus {
-	phys_addr_t base_addr;
-	u32     maxsz;
-	u8 *dbus_data_pool;
-	u8 db_temp[DEBUGBUS_VALID_LEN];
-	phys_addr_t phy_reg;
-	/*debug bus base reg */
-	void __iomem *dbus_reg_base;
-	u32 dbus_max_offset;
-	u64 curr_size;
-};
-
 struct wcn_device {
 	char	*name;
 	/* DTS info: */
@@ -273,8 +260,6 @@ struct wcn_device {
 	struct	delayed_work cali_wq;
 	struct	completion download_done;
 	struct wcn_debug_bus dbus;
-	bool db_to_ddr_disable;
-	bool pm_qos_enable;
 };
 
 struct wcn_device_manage {

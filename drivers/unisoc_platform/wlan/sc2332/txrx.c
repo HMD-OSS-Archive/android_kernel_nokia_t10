@@ -26,10 +26,7 @@ static void tx_list_flush(struct sprd_msg_list *list)
 	struct sprd_msg *msg;
 
 	while ((msg = sprd_peek_msg(list))) {
-		if (msg->skb) {
-			dev_kfree_skb(msg->skb);
-			msg->skb = NULL;
-		}
+		dev_kfree_skb(msg->skb);
 		sprd_dequeue_msg(msg, list);
 		continue;
 	}
@@ -106,11 +103,6 @@ static int rx_wapi_data_process(struct sprd_vif *vif,
 		return -ENOMEM;
 	skb_reserve(skb, NET_IP_ALIGN);
 
-	if (len <= 24) {
-		pr_err("%s data len is invalid\n", __func__);
-		return -EINVAL;
-	}
-
 	decryp_data_len = sc2332_wapi_dec(vif, (unsigned char *)addr,
 					  24, (len - 24), (skb->data + 12));
 	if (!decryp_data_len) {
@@ -133,38 +125,6 @@ static int rx_wapi_data_process(struct sprd_vif *vif,
 	sprd_netif_rx(ndev, skb);
 
 	return 0;
-}
-
-static void sc2332_tx_qos_flush(struct sprd_qos_t *qos)
-{
-	unsigned long flags = 0;
-	int icnt;
-	struct sprd_msg *msg = NULL;
-	struct qos_list *list;
-
-	for (icnt = 0; icnt < SPRD_QOS_NUM; icnt++) {
-		list = &qos->list[icnt];
-		while (1) {
-			spin_lock_irqsave(&qos->txlist->busylock, flags);
-			msg = list->head;
-			if (msg) {
-				list->head = msg->next;
-				msg->next = NULL;
-				spin_unlock_irqrestore(&qos->txlist->busylock, flags);
-
-				if (msg->skb) {
-					dev_kfree_skb(msg->skb);
-					msg->skb = NULL;
-				}
-				sc2332_qos_update(qos, msg, &msg->list);
-				sprd_dequeue_msg(msg, qos->txlist);
-			} else {
-				spin_unlock_irqrestore(&qos->txlist->busylock, flags);
-				break;
-			}
-		}
-		pr_info("%s(%d) %d/%d.\n", __func__, icnt, qos->num[icnt], qos->txnum);
-	}
 }
 
 struct sprd_msg *sc2332_tx_get_msg(struct sprd_chip *chip,
@@ -268,10 +228,7 @@ void sc2332_tx_drop_tcp_msg(struct sprd_chip *chip, struct sprd_msg *msg)
 	struct sprd_priv *priv = chip->priv;
 	struct sprd_hif *hif = &priv->hif;
 
-	if (msg->skb) {
-		dev_kfree_skb(msg->skb);
-		msg->skb = NULL;
-	}
+	dev_kfree_skb(msg->skb);
 	mode = msg->mode;
 	list = msg->msglist;
 	sprd_free_msg(msg, list);
@@ -296,9 +253,7 @@ void sc2332_tx_set_qos(struct sprd_chip *chip, enum sprd_mode mode, int enable)
 void sc2332_flush_all_txlist(struct sprd_hif *hif)
 {
 	tx_list_flush(&hif->tx_list0);
-	sc2332_tx_qos_flush(&hif->qos1);
 	tx_list_flush(&hif->tx_list1);
-	sc2332_tx_qos_flush(&hif->qos2);
 	tx_list_flush(&hif->tx_list2);
 }
 
@@ -311,7 +266,7 @@ void sc2332_keep_wakeup(struct sprd_hif *hif)
 }
 
 unsigned short sc2332_rx_data_process(struct sprd_priv *priv,
-				      unsigned char *msg, unsigned int msg_len)
+				      unsigned char *msg)
 {
 	unsigned char mode, data_type;
 	unsigned short len, plen;
@@ -332,12 +287,6 @@ unsigned short sc2332_rx_data_process(struct sprd_priv *priv,
 	data = (unsigned char *)msg;
 	data += sizeof(*hdr) + (hdr->info1 & SPRD_DATA_OFFSET_MASK);
 	plen = SPRD_GET_LE16(hdr->plen);
-	if (plen > msg_len ||
-	    plen < (sizeof(*hdr) + (hdr->info1 & SPRD_DATA_OFFSET_MASK))) {
-		pr_err("%s plen is invalid!\n", __func__);
-		return plen;
-	}
-
 	if (!priv) {
 		pr_err("%s sdio->priv not init.\n", __func__);
 		return plen;

@@ -247,7 +247,7 @@ static void gnss_tcxo_enable(void)
 
 	dev_err(dev, "%s M3l=[%d],L6=[%d]\n", __func__, isM3lite(), isQogirl6());
 
-	if ((isM3lite() == FALSE) || (isQogirl6() == FALSE)) {
+	if ((isM3lite() == FALSE) && (isQogirl6() == FALSE)) {
 		dev_err(dev, "%s not M3lite or L6\n", __func__);
 		return;
 	}
@@ -279,7 +279,7 @@ static void gnss_tcxo_disable(void)
 
 	dev_err(dev, "%s M3l=[%d],L6=[%d]\n", __func__, isM3lite(), isQogirl6());
 
-	if ((isM3lite() == FALSE) || (isQogirl6() == FALSE)) {
+	if ((isM3lite() == FALSE) && (isQogirl6() == FALSE)) {
 		dev_err(dev, "%s not M3lite or L6\n", __func__);
 		return;
 	}
@@ -399,8 +399,6 @@ static ssize_t gnss_subsys_store(struct device *dev,
 		gnss_common_ctl_dev.gnss_subsys = WCN_GNSS;
 	else if (set_value == WCN_GNSS_BD)
 		gnss_common_ctl_dev.gnss_subsys  = WCN_GNSS_BD;
-	else if (set_value == WCN_GNSS_GAL)
-		gnss_common_ctl_dev.gnss_subsys  = WCN_GNSS_GAL;
 	else
 		ret = -EINVAL;
 #endif

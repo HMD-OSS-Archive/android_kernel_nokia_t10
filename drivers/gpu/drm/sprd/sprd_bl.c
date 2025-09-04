@@ -21,11 +21,6 @@
 extern int id_flag;
 #endif
 
-#ifdef ZCFG_KEY_HALL_ON_OFF_SCREEN_SUPPORT
-bool gt_bl =0 ;
-EXPORT_SYMBOL(gt_bl);
-#endif
-
 #if defined(ZCFG_ICNL9911_QUNCHUANG_BACKLIGHT_LEVEL)
 bool lcd_is_icnl9911c_qunchuang = false;
 
@@ -151,11 +146,6 @@ static int sprd_pwm_backlight_update(struct backlight_device *bd)
 			duty_cycle = level;
 
 		pr_debug("pwm brightness level: %llu\n", duty_cycle);
-
-#ifdef ZCFG_KEY_HALL_ON_OFF_SCREEN_SUPPORT
-		gt_bl=1;
-#endif
-		
 #if defined(CONFIG_BACKLIGHT_AW99703_IC)
 	if(id_flag == 2){
 		ktd3137_set_brightness_level(duty_cycle);
@@ -169,10 +159,6 @@ static int sprd_pwm_backlight_update(struct backlight_device *bd)
 		state.enabled = true;
 	} else {
 		pr_debug("pwm brightness level: %u\n", level);
-
-#ifdef ZCFG_KEY_HALL_ON_OFF_SCREEN_SUPPORT	
-		gt_bl=0;
-#endif	
 
 #if defined(CONFIG_BACKLIGHT_AW99703_IC)
 	if(id_flag == 2){

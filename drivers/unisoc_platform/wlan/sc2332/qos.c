@@ -112,8 +112,6 @@ struct sprd_msg *sc2332_qos_peek_msg(struct sprd_qos_t *qos, int *switch_buf)
 {
 	int i, j, min = 0;
 	int first;
-	struct sprd_msg *msg = NULL;
-	struct qos_list *list = NULL;
 
 	if (*switch_buf != -1) {
 		if (qos->num[*switch_buf]) {
@@ -143,15 +141,7 @@ same_index:
 			qos->num_wrap = 0;
 			qos->change = 0;
 		}
-		list = &qos->list[j];
-		spin_lock_bh(&qos->txlist->busylock);
-		msg = list->head;
-		if (msg) {
-			list->head = msg->next;
-			msg->next = NULL;
-		}
-		spin_unlock_bh(&qos->txlist->busylock);
-		return msg;
+		return qos->list[j].head;
 	}
 
 	return NULL;
@@ -160,12 +150,14 @@ same_index:
 void sc2332_qos_update(struct sprd_qos_t *qos, struct sprd_msg *msg,
 		       struct list_head *node)
 {
-	spin_lock_bh(&qos->txlist->busylock);
+	struct qos_list *list;
+
+	list = &qos->list[msg->index];
+	list->head = msg->next;
 	qos->num[msg->index]--;
 	qos->txnum--;
 	if (node == qos->last_node)
 		qos->last_node = node->prev;
-	spin_unlock_bh(&qos->txlist->busylock);
 }
 
 /* call it after sc2332_qos_update */

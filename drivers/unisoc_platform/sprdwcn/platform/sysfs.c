@@ -15,7 +15,6 @@
 #include "../sdio/sdiohal.h"
 #include "wcn_dbg.h"
 #include "wcn_glb.h"
-#include "wcn_debug_bus.h"
 
 bool from_ddr;
 extern int is_wcn_shutdown;
@@ -161,12 +160,6 @@ static int wcn_send_atcmd(void *cmd, unsigned char cmd_len,
 
 	return 0;
 }
-
-char *__wcn_get_sw_ver(void)
-{
-	return sysfs_info.sw_ver_buf;
-}
-EXPORT_SYMBOL_GPL(__wcn_get_sw_ver);
 
 static int wcn_get_sw_ver(void)
 {
@@ -646,7 +639,7 @@ static ssize_t wcn_sysfs_show_debugbus(struct device *dev,
 	static int num;
 	ssize_t max_ret = PAGE_SIZE - 4;
 
-	if (len == 0 || (from_ddr && s_wcn_device.btwf_device->db_to_ddr_disable)) {
+	if (len == 0) {
 		WCN_INFO("%s debugbus data not imported\n", __func__);
 		return 0;
 	}
@@ -709,32 +702,6 @@ static ssize_t wcn_sysfs_store_debugbus(struct device *dev,
 }
 static DEVICE_ATTR(debugbus, 0644, wcn_sysfs_show_debugbus, wcn_sysfs_store_debugbus);
 
-
-static ssize_t debugbus_show_trigger_store(struct device *dev, struct device_attribute *attr,
-				const char *buf, size_t count)
-{
-	WCN_INFO("%s %s enter\n", buf, __func__);
-
-	debug_bus_show("debugbus_show_trigger_store");
-	return count;
-}
-static DEVICE_ATTR_WO(debugbus_show_trigger);
-
-static ssize_t pm_qos_enable_store(struct device *dev, struct device_attribute *attr,
-				const char *buf, size_t count)
-{
-	WCN_INFO("%s %s enter\n", __func__, buf);
-
-	if (!strncmp(buf, "enable", strlen("enable")))
-		wcn_pm_qos_enable();
-	else if (!strncmp(buf, "disable", strlen("disable")))
-		wcn_pm_qos_disable();
-	else
-		WCN_INFO("Invalid, valid strings:'enable' or 'disable'\n");
-
-	return count;
-}
-static DEVICE_ATTR_WO(pm_qos_enable);
 /*
  * ud710_3h10:/sys/devices/platform/sprd-marlin3 # ls
  * sleep_state driver driver_override fwlog hw_pg_ver modalias of_node power
@@ -911,8 +878,6 @@ static struct attribute *wcn_attrs[] = {
 	&dev_attr_atcmd.attr,
 	&dev_attr_shutting_down.attr,
 	&dev_attr_debugbus.attr,
-	&dev_attr_debugbus_show_trigger.attr,
-	&dev_attr_pm_qos_enable.attr,
 	NULL,
 };
 

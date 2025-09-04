@@ -42,7 +42,6 @@
 struct vsp_fh {
 	int is_vsp_acquired;
 	int is_clock_enabled;
-	bool is_wakelock_got;
 
 	wait_queue_head_t wait_queue_work;
 	int condition_work;
@@ -75,7 +74,6 @@ struct vsp_dev_t {
 	struct clk *clk_ahb_vsp;
 	struct clk *clk_emc_vsp;
 	struct clk *clk_vsp_ahb_mmu_eb;
-	struct wakeup_source *vsp_wakelock;
 
 	unsigned int irq;
 	unsigned int version;
@@ -98,8 +96,7 @@ struct clock_name_map_t {
 };
 enum {
 	VSP_DOMAIN_EB,
-	RESET,
-	VSP_DEV_EB
+	RESET
 };
 struct register_gpr {
 	struct regmap *gpr;
@@ -108,8 +105,7 @@ struct register_gpr {
 };
 static char *tb_name[] = {
 	"vsp-domain-eb-syscon",
-	"reset-syscon",
-	"vsp-dev-eb-syscon"
+	"reset-syscon"
 };
 extern struct register_gpr regs[ARRAY_SIZE(tb_name)];
 
@@ -133,7 +129,6 @@ int vsp_get_mm_clk(struct vsp_dev_t *vsp_hw_dev);
 long compat_vsp_ioctl(struct file *filp, unsigned int cmd,
 			     unsigned long arg);
 #endif
-void vsp_check_pw_status(struct vsp_dev_t *vsp_hw_dev);
 int vsp_get_iova(void *inst_ptr, struct vsp_dev_t *vsp_hw_dev,
 		 struct vsp_iommu_map_data *mapdata, void __user *arg);
 int vsp_free_iova(void *inst_ptr, struct vsp_dev_t *vsp_hw_dev,

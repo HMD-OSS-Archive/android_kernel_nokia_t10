@@ -277,7 +277,6 @@ static void aw99703_ramp_setting(struct aw99703_data *drvdata)
 
 }
 
-
 static void aw99703_transition_ramp(struct aw99703_data *drvdata)
 {
 
@@ -649,7 +648,7 @@ int chargepump_set_backlight_level(unsigned int level)
 
 	pr_info("%s aw99703_brt_level is %d\n", __func__, level);
 
-	if ((g_aw99703_data->enable == false) && (level > 0)) {
+	if (g_aw99703_data->enable == false) {
 		aw99703_backlight_init(g_aw99703_data);
 		aw99703_backlight_enable(g_aw99703_data);
 	}

@@ -450,9 +450,6 @@ int sprdwl_init_fw(struct sprdwl_vif *vif)
 	}
 	sprdwl_mm_fill_all_buffer(priv->hw_priv);
 
-	if (vif->mode == SPRDWL_MODE_AP)
-		sprdwcn_bus_pm_qos_set(WIFI_AP, true);
-
 	return 0;
 }
 
@@ -496,9 +493,6 @@ int sprdwl_uninit_fw(struct sprdwl_vif *vif)
 		netdev_err(vif->ndev, "%s failed!\n", __func__);
 		return -EIO;
 	}
-
-	if (vif->mode == SPRDWL_MODE_AP)
-		sprdwcn_bus_pm_qos_set(WIFI_AP, false);
 
 	priv->fw_stat[vif->mode] = SPRDWL_INTF_CLOSE;
 
@@ -633,11 +627,8 @@ static int sprdwl_cfg80211_change_iface(struct wiphy *wiphy,
 		ret = sprdwl_init_fw(vif);
 		if (ret)
 			vif->wdev.iftype = old_type;
-	}
-
-	if (atomic_read(&intf->change_iface_block_cmd) == 1) {
-		netdev_info(vif->ndev, "block command finished!, reset change_iface_block_cmd!\n");
-		atomic_set(&intf->change_iface_block_cmd, 0);
+	} else {
+	     atomic_set(&intf->change_iface_block_cmd, 0);
 	}
 
 	if (!ret && type == NL80211_IFTYPE_AP)
@@ -1005,8 +996,6 @@ static int sprdwl_cfg80211_start_ap(struct wiphy *wiphy,
 #endif
 	if (ret)
 		netdev_err(ndev, "%s failed to start AP!\n", __func__);
-	else
-		netif_carrier_on(vif->ndev);
 
 	return ret;
 }
@@ -1042,8 +1031,6 @@ static int sprdwl_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *ndev)
 #ifdef DFS_MASTER
 	sprdwl_abort_cac(vif);
 #endif
-
-	sprdwl_fcc_reset_bo();
 
 	return 0;
 }
@@ -1872,7 +1859,9 @@ static int sprdwl_cfg80211_disconnect(struct wiphy *wiphy,
 	if (ret)
 		vif->sm_state = old_state;
 
-
+	if (vif->mode == SPRDWL_MODE_STATION ||
+		vif->mode == SPRDWL_MODE_STATION_SECOND)
+		vif->dis_random_flag = 1;
 	trace_deauth_reason(vif->mode, reason_code, LOCAL_EVENT);
 
 	return ret;
@@ -1887,6 +1876,7 @@ static int sprdwl_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
 	int ie_set_flag = 0;
 	int is_wep = (sme->crypto.cipher_group == WLAN_CIPHER_SUITE_WEP40) ||
 	    (sme->crypto.cipher_group == WLAN_CIPHER_SUITE_WEP104);
+	int random_mac_flag;
 	int ret = -EPERM;
 	struct sprdwl_intf *intf = (struct sprdwl_intf *)(vif->priv->hw_priv);
 
@@ -1896,6 +1886,18 @@ static int sprdwl_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
 		       __func__, __LINE__, vif->mode);
 		goto err;
 	}
+
+	if (vif->mode == SPRDWL_MODE_STATION ||
+		vif->mode == SPRDWL_MODE_STATION_SECOND) {
+		if (vif->has_rand_mac) {
+			random_mac_flag = SPRDWL_CONNECT_RANDOM_ADDR;
+			ret = wlan_cmd_set_rand_mac(vif->priv, vif->ctx_id,
+										random_mac_flag, vif->random_mac);
+			if (ret)
+				netdev_info(ndev, "Set random mac failed!\n");
+		}
+	}
+
 	memset(&con, 0, sizeof(con));
 
 	/*workround for bug 771600*/
@@ -2570,7 +2572,6 @@ void sprdwl_report_disconnection(struct sprdwl_vif *vif, u16 reason_code)
 	rx_if = (struct sprdwl_rx_if *)intf->sprdwl_rx;
 	lut_index = sprdwl_find_lut_index(intf, vif);
 	sprdwl_defrag_recover(&(rx_if->defrag_entry), lut_index);
-	sprdwl_fcc_reset_bo();
 
 	vif->sm_state = SPRDWL_DISCONNECTED;
 
@@ -2656,59 +2657,44 @@ static char p2p_action_name[][32] = {
 #define P2P_ACTION		(0x7f)
 
 #define	PRINT_BUF_LEN		(1 << 10)
-
+static char print_buf[PRINT_BUF_LEN];
 void sprdwl_cfg80211_dump_frame_prot_info(int send, int freq,
 					  const unsigned char *buf, int len)
 {
-	int idx = 0, type, subtype;
+	int idx = 0;
+	int type = ((*buf) & IEEE80211_FCTL_FTYPE) >> 2;
+	int subtype = ((*buf) & IEEE80211_FCTL_STYPE) >> 4;
 	int action, action_subtype;
-	char print_buf[PRINT_BUF_LEN] = { 0 };
 	char *p = print_buf;
 
-	if (len < 16)
-		return;
-	type = ((*buf) & IEEE80211_FCTL_FTYPE) >> 2;
-	subtype = ((*buf) & IEEE80211_FCTL_STYPE) >> 4;
-
-	idx += snprintf(p + idx, PRINT_BUF_LEN - idx, "[cfg80211] ");
-
+	idx += sprintf(p + idx, "[cfg80211] ");
 
 	if (send)
-		idx += snprintf(p + idx, PRINT_BUF_LEN - idx, "SEND: ");
+		idx += sprintf(p + idx, "SEND: ");
 	else
-		idx += snprintf(p + idx, PRINT_BUF_LEN - idx, "RECV: ");
+		idx += sprintf(p + idx, "RECV: ");
 
 	if (type == IEEE80211_FTYPE_MGMT) {
-		idx += snprintf(p + idx, PRINT_BUF_LEN - idx, "%dMHz, %s, ",
-				freq, type_name[subtype]);
+		idx += sprintf(p + idx, "%dMHz, %s, ",
+			       freq, type_name[subtype]);
 	} else {
-		idx += snprintf(p + idx, PRINT_BUF_LEN - idx,
-				"%dMHz, not mgmt frame, type=%d, ", freq, type);
+		idx += sprintf(p + idx,
+			       "%dMHz, not mgmt frame, type=%d, ", freq, type);
 	}
 
 	if (subtype == ACTION_TYPE) {
-		if (len < MAC_LEN)
-			goto out;
 		action = *(buf + MAC_LEN);
-		if ((action == PUB_ACTION) && (len >= ACTION_SUBTYPE_OFFSET)) {
-			action_subtype = *(buf + ACTION_SUBTYPE_OFFSET);
-			if (action_subtype < ARRAY_SIZE(pub_action_name))
-				idx += snprintf(p + idx, PRINT_BUF_LEN - idx, "PUB:%s ",
-						pub_action_name[action_subtype]);
-		} else if ((action == P2P_ACTION) && (len >= ACTION_SUBTYPE_OFFSET)) {
-			action_subtype = *(buf + ACTION_SUBTYPE_OFFSET);
-			if (action_subtype < ARRAY_SIZE(p2p_action_name))
-				idx += snprintf(p + idx, PRINT_BUF_LEN - idx, "P2P:%s ",
-						p2p_action_name[action_subtype]);
-		} else {
-			idx += snprintf(p + idx, PRINT_BUF_LEN - idx,
-					"Unknown ACTION(0x%x)", action);
-		}
+		action_subtype = *(buf + ACTION_SUBTYPE_OFFSET);
+		if (action == PUB_ACTION)
+			idx += sprintf(p + idx, "PUB:%s ",
+				       pub_action_name[action_subtype]);
+		else if (action == P2P_ACTION)
+			idx += sprintf(p + idx, "P2P:%s ",
+				       p2p_action_name[action_subtype]);
+		else
+			idx += sprintf(p + idx, "Unknown ACTION(0x%x)", action);
 	}
-
-out:
-	if (idx < PRINT_BUF_LEN)
-		p[idx] = '\0';
+	p[idx] = '\0';
 
 	wl_debug("%s %s %pM %pM\n", __func__,  p, &buf[4], &buf[10]);
 }
@@ -3562,9 +3548,6 @@ static void sprdwl_reg_notify(struct wiphy *wiphy,
 			     rd, rd_size, true);
 	if (sprdwl_set_regdom(priv, (u8 *)rd, rd_size))
 		wl_err("%s failed to set regdomain!\n", __func__);
-
-	sprdwl_fcc_match_country(priv, request->alpha2);
-
 	if (rd != NULL) {
 		kfree(rd);
 		rd = NULL;

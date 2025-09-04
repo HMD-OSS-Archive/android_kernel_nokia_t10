@@ -412,15 +412,22 @@ int sprd_cfg80211_change_iface(struct wiphy *wiphy, struct net_device *ndev,
 	}
 
 	netdev_info(ndev, "%s type %d -> %d\n", __func__, old_type, type);
+	if (vif->mode == 0 && ((old_type == NL80211_IFTYPE_STATION && type == NL80211_IFTYPE_AP) ||
+		(old_type == NL80211_IFTYPE_AP && type == NL80211_IFTYPE_STATION))) {
+		pr_err("%s change iface but current mode 0!\n", __func__);
+		wiphy_info(wiphy, "Power on WCN (%d time)\n", atomic_read(&hif->power_cnt));
+		ret = sprd_iface_set_power(hif, true);
+		if (ret)
+			return ret;
 
-	if (vif->mode == SPRD_MODE_NONE  &&
-		((old_type == NL80211_IFTYPE_STATION &&
-		type == NL80211_IFTYPE_AP) || (old_type == NL80211_IFTYPE_AP &&
-		type == NL80211_IFTYPE_STATION))) {
-		netdev_err(ndev, "%s look out current mode 0!\n", __func__);
+		pr_err("start to send softap open command\n");
 		vif->wdev.iftype = type;
-		return 0;
+		ret = sprd_init_fw(vif);
+		if (!ret && type == NL80211_IFTYPE_AP)
+			netif_carrier_off(ndev);
+		return ret;
 	}
+
 	/*
 	 * hif->power_cnt = 1 means there is only one mode and all
 	 * of the mode are set to NONE after close command. but it
@@ -1127,12 +1134,6 @@ int sprd_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
 	static u64 mgmt_index;
 	int ret = 0;
 
-	/* 1874317:nl80211 may deliver NULL chan causing crash*/
-	if (!chan) {
-		netdev_info(wdev->netdev, "%s chan is NULL\n", __func__);
-		return -EINVAL;
-	}
-
 	*cookie = ++mgmt_index;
 	netdev_info(wdev->netdev, "%s cookie %lld\n", __func__, *cookie);
 
@@ -1442,7 +1443,6 @@ EXPORT_SYMBOL(sprd_init_fw);
 int sprd_uninit_fw(struct sprd_vif *vif)
 {
 	struct sprd_priv *priv = vif->priv;
-	struct sprd_hif *hif = &priv->hif;
 
 	if (vif->mode <= SPRD_MODE_NONE || vif->mode >= SPRD_MODE_MAX) {
 		netdev_err(vif->ndev, "%s invalid operation mode: %d\n",
@@ -1456,13 +1456,12 @@ int sprd_uninit_fw(struct sprd_vif *vif)
 		return -EBUSY;
 	}
 
-	//do not send data when mode close
-	vif->state &= ~VIF_STATE_OPEN;
-	sprd_hif_tx_flush(hif, vif);
 	if (sprd_close_fw(priv, vif)) {
 		netdev_err(vif->ndev, "%s failed!\n", __func__);
 		return -EIO;
 	}
+
+	vif->state &= ~VIF_STATE_OPEN;
 
 	netdev_info(vif->ndev, "%s type %d, mode %d\n", __func__,
 		    vif->wdev.iftype, vif->mode);

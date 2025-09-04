@@ -19,7 +19,6 @@
 #include "common/msg.h"
 #include "common/report.h"
 #include "common/tdls.h"
-#include "common/hif.h"
 #include "scan.h"
 #include "txrx.h"
 
@@ -257,23 +256,13 @@ static void cmdevt_clean_cmd(struct sprd_cmd *cmd)
 
 static int cmdevt_lock_cmd(struct sprd_cmd *cmd)
 {
-#ifdef DRV_RESET_SELF
-	struct sprd_hif *hif;
-#endif
 	if (atomic_inc_return(&cmd->refcnt) >= SPRD_CMD_EXIT_VAL) {
 		atomic_dec(&cmd->refcnt);
 		pr_err("%s failed\n", __func__);
 		return -1;
 	}
 	mutex_lock(&cmd->cmd_lock);
-#ifdef DRV_RESET_SELF
-	hif = sc2332_get_hif();
-	if (hif->cp_asserted == 1) {
-		mutex_unlock(&cmd->cmd_lock);
-		pr_err("%s failed, cp_asserted unlock cmd_lock\n", __func__);
-		return -1;
-	}
-#endif
+
 	return 0;
 }
 
@@ -355,15 +344,7 @@ struct sprd_msg *sc2332_get_cmdbuf(struct sprd_priv *priv, struct sprd_vif *vif,
 
 	if (vif)
 		mode = vif->mode;
-#ifdef DRV_RESET_SELF
-	if (priv->hif.drv_resetting == 1 &&
-	   !(cmd_id == CMD_GET_INFO ||
-	    cmd_id == CMD_OPEN)) {
-		pr_err("%s:wifi resetting, cannot send [%s]",
-			__func__, cmdevt_cmd2str(cmd_id));
-		return NULL;
-	}
-#endif
+
 	msg = sprd_chip_get_msg(&priv->chip, SPRD_TYPE_CMD, mode);
 	if (!msg)
 		return NULL;
@@ -408,10 +389,6 @@ int sc2332_send_cmd_recv_rsp(struct sprd_priv *priv, struct sprd_msg *msg,
 	if (hif->cp_asserted == 1) {
 		pr_info("%s CP2 assert\n", __func__);
 		sprd_chip_free_msg(&priv->chip, msg);
-		if (msg->skb) {
-			dev_kfree_skb(msg->skb);
-			msg->skb = NULL;
-		}
 		return -EIO;
 	}
 
@@ -455,11 +432,7 @@ int sc2332_send_cmd_recv_rsp(struct sprd_priv *priv, struct sprd_msg *msg,
 
 	ret = cmdevt_recv_rsp_timeout(priv, timeout);
 	if (ret != -1) {
-#ifndef DRV_RESET_SELF
 		if (rbuf && rlen && *rlen) {
-#else
-		if (rbuf && rlen && *rlen && !hif->cp_asserted) {
-#endif
 			hdr = (struct sprd_cmd_hdr *)cmd->data;
 			plen = le16_to_cpu(hdr->plen) - sizeof(*hdr);
 			*rlen = min(*rlen, plen);
@@ -2124,20 +2097,10 @@ void sc2332_report_frame_evt(struct sprd_vif *vif, u8 *data, u16 len, bool flag)
 	} else {
 		frame = (struct evt_mgmt_frame *)data;
 		buf = frame->data;
-
-		if (len < sizeof(*frame)) {
-			pr_err("%s frame data len is invalid!\n", __func__);
-			return;
-		}
-		len = len - sizeof(*frame);
 	}
 	channel = frame->channel;
 	type = frame->type;
 	buf_len = SPRD_GET_LE16(frame->len);
-	if (len < buf_len) {
-		pr_err("%s frame buf_len is invalid!\n", __func__);
-		return;
-	}
 
 	sprd_dump_frame_prot_info(0, 0, buf, buf_len);
 
@@ -2164,8 +2127,7 @@ void sc2332_report_frame_evt(struct sprd_vif *vif, u8 *data, u16 len, bool flag)
 }
 
 /* return the msg length or 0 */
-unsigned short sc2332_rx_evt_process(struct sprd_priv *priv, u8 *msg,
-				     unsigned int msg_len)
+unsigned short sc2332_rx_evt_process(struct sprd_priv *priv, u8 *msg)
 {
 	struct sprd_cmd_hdr *hdr = (struct sprd_cmd_hdr *)msg;
 	struct sprd_vif *vif;
@@ -2181,11 +2143,6 @@ unsigned short sc2332_rx_evt_process(struct sprd_priv *priv, u8 *msg,
 	}
 
 	plen = SPRD_GET_LE16(hdr->plen);
-	if (plen > msg_len) {
-		pr_err("%s event msg len is invalid!\n", __func__);
-		return plen;
-	}
-
 	if (!priv) {
 		pr_err("%s priv is NULL [%u]mode %d recv[%s]len: %d\n",
 		       __func__, le32_to_cpu(hdr->mstime), mode,
@@ -2195,11 +2152,6 @@ unsigned short sc2332_rx_evt_process(struct sprd_priv *priv, u8 *msg,
 
 	wiphy_info(priv->wiphy, "[%u]mode %d recv[%s]len: %d\n",
 		   le32_to_cpu(hdr->mstime), mode, cmdevt_evt2str(hdr->cmd_id), plen);
-
-	if (plen < sizeof(struct sprd_cmd_hdr)) {
-		pr_err("%s plen is invalid!\n", __func__);
-		return plen;
-	}
 
 	if (dump_data)
 		print_hex_dump_debug("EVENT: ", DUMP_PREFIX_OFFSET, 16, 1,
@@ -2292,8 +2244,7 @@ unsigned short sc2332_rx_evt_process(struct sprd_priv *priv, u8 *msg,
 	return plen;
 }
 
-unsigned short sc2332_rx_rsp_process(struct sprd_priv *priv, u8 *msg,
-				     unsigned int msg_len)
+unsigned short sc2332_rx_rsp_process(struct sprd_priv *priv, u8 *msg)
 {
 	u8 mode;
 	u16 plen;
@@ -2309,10 +2260,6 @@ unsigned short sc2332_rx_rsp_process(struct sprd_priv *priv, u8 *msg,
 	hdr = (struct sprd_cmd_hdr *)msg;
 	mode = hdr->common.mode;
 	plen = SPRD_GET_LE16(hdr->plen);
-	if (plen > msg_len) {
-		pr_err("%s rsp msg_len is invalid!\n", __func__);
-		return plen;
-	}
 
 #ifdef DUMP_COMMAND_RESPONSE
 	print_hex_dump(KERN_DEBUG, "CMD RSP: ", DUMP_PREFIX_OFFSET, 16, 1,

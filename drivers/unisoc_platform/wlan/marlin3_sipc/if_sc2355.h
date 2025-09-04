@@ -28,7 +28,6 @@
 #else
 #include <soc/sprd/wcn_bus.h>
 #endif
-#include <linux/pm_qos.h>
 
 #define SDIO_RX_CMD_PORT	22
 #define SDIO_RX_PKT_LOG_PORT	23
@@ -221,8 +220,6 @@ struct txc_addr_buff {
 
 #define DOT11_ADDBA_POLICY_IMMEDIATE	1 /* immediate BA policy */
 
-#define TP_RECOVERY_TIMEOUT	3000 /*3s to check recovery tp */
-
 enum addba_req_result {
 	ADDBA_REQ_RESULT_SUCCESS,
 	ADDBA_REQ_RESULT_FAIL,
@@ -264,19 +261,6 @@ struct sprdwl_pop_work {
 	void *tail;
 	int num;
 };
-
-struct throughput_sta {
-	unsigned long tx_bytes;
-	unsigned long rx_bytes;
-	unsigned long last_time;
-	bool disable_pd_flag;
-	unsigned long rx_last_time;
-	bool rx_disable_pd_flag;
-	struct  pm_qos_request pm_qos_request_idle;
-	struct timer_list tp_recovery_timer;
-	spinlock_t lock;
-};
-
 
 static inline bool sprdwl_is_group(unsigned char *addr)
 {
@@ -339,5 +323,4 @@ void sprdwl_add_to_free_list(struct sprdwl_priv *priv,
 			struct list_head *tx_list_head, int tx_count);
 void if_tx_addr_trans_free(struct sprdwl_intf *intf);
 void sprdwl_count_rx_tp(struct sprdwl_intf *intf, int len);
-void sprdwl_throughput_performance(unsigned long len);
 #endif /* __SPRDWL_INTF_SDIO_SC2355_H__ */

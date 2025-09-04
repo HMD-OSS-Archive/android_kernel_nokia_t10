@@ -386,13 +386,9 @@ static int tx_eachmode_data(struct sprd_hif *hif, enum sprd_mode mode)
 				if (tx_add_xmit_list_tail
 				    (tx_mgmt, p_list, p_list_num[i][j]))
 					continue;
-				spin_lock_bh(&p_list->p_lock);
-				if (atomic_read(&p_list->l_num)) {
-					atomic_sub(p_list_num[i][j], &p_list->l_num);
-					atomic_sub(p_list_num[i][j],
-						   &tx_list->mode_list_num);
-				}
-				spin_unlock_bh(&p_list->p_lock);
+				atomic_sub(p_list_num[i][j], &p_list->l_num);
+				atomic_sub(p_list_num[i][j],
+					   &tx_list->mode_list_num);
 				pr_debug
 				    ("%s, %d, mode=%d, TID=%d, lut=%d, %d add to xmit_list,"
 				     "then l_num=%d, mode_list_num=%d\n",
@@ -458,20 +454,15 @@ static int tx_eachmode_data(struct sprd_hif *hif, enum sprd_mode mode)
 				break;
 			q_list_num[i] -= p_list_num[i][j];
 			fp_num -= min_num;
-			if (tx_add_xmit_list_tail(tx_mgmt,
-					      &q_list->p_list[j], min_num))
-				continue;
-			spin_lock_bh(&q_list->p_list[j].p_lock);
-			if (atomic_read(&q_list->p_list[j].l_num)) {
-				atomic_sub(min_num, &q_list->p_list[j].l_num);
-				atomic_sub(min_num, &tx_list->mode_list_num);
-			}
-			spin_unlock_bh(&q_list->p_list[j].p_lock);
+			tx_add_xmit_list_tail(tx_mgmt,
+					      &q_list->p_list[j], min_num);
+			atomic_sub(min_num, &q_list->p_list[j].l_num);
+			atomic_sub(min_num, &tx_list->mode_list_num);
 			pr_debug
 			    ("%s, %d, mode=%d, TID=%d, lut=%d, %d add to xmit_list,"
 			     "then l_num=%d, mode_list_num=%d\n",
 			     __func__, __LINE__, mode, i, j, min_num,
-			     atomic_read(&q_list->p_list[j].l_num),
+			     atomic_read(&p_list->l_num),
 			     atomic_read(&tx_mgmt->tx_list[mode]->mode_list_num));
 			if (fp_num <= 0)
 				break;
@@ -850,11 +841,9 @@ static int tx_mc_pkt(struct sk_buff *skb, struct net_device *ndev)
 	vif = netdev_priv(ndev);
 	hif = &vif->priv->hif;
 
-	if (skb->data) {
-		memcpy(hif->skb_da, skb->data, ETH_ALEN);
-	} else {
+	hif->skb_da = skb->data;
+	if (!hif->skb_da)
 		return 1;
-	}
 
 	if (tx_is_multicast_mac_addr(hif->skb_da) && vif->mode == SPRD_MODE_AP) {
 		pr_info
@@ -873,7 +862,6 @@ static int tx_filter_ip_pkt(struct sk_buff *skb, struct net_device *ndev)
 	bool is_data2cmd;
 	bool is_ipv4_dhcp, is_ipv6_dhcp;
 	bool is_vowifi2cmd;
-	bool is_ipv4_dns = false, is_ipv6_dns = false;
 	unsigned char *dhcpdata = NULL;
 	struct udphdr *udphdr;
 	struct iphdr *iphdr;
@@ -914,16 +902,6 @@ static int tx_filter_ip_pkt(struct sk_buff *skb, struct net_device *ndev)
 	    ((ethhdr->h_proto == htons(ETH_P_IPV6)) &&
 	     ((udphdr->source == htons(DHCP_SERVER_PORT_IPV6)) ||
 	      (udphdr->source == htons(DHCP_CLIENT_PORT_IPV6))));
-
-	is_ipv4_dns =
-	    ((ethhdr->h_proto == htons(ETH_P_IP)) &&
-	     ((udphdr->source == htons(DNS_SERVER_PORT)) ||
-	      (udphdr->dest == htons(DNS_SERVER_PORT))));
-	is_ipv6_dns =
-	    ((ethhdr->h_proto == htons(ETH_P_IPV6)) &&
-	     ((udphdr->source == htons(DNS_SERVER_PORT)) ||
-	      (udphdr->dest == htons(DNS_SERVER_PORT))));
-
 	if (sc2355_is_vowifi_pkt(skb, &is_vowifi2cmd)) {
 		if (!is_vowifi2cmd) {
 			struct sprd_peer_entry *peer_entry = NULL;
@@ -941,13 +919,10 @@ static int tx_filter_ip_pkt(struct sk_buff *skb, struct net_device *ndev)
 		is_vowifi2cmd = false;
 	}
 
-	is_data2cmd = (is_ipv4_dhcp || is_ipv6_dhcp || is_vowifi2cmd ||
-		       is_ipv4_dns || is_ipv6_dns);
+	is_data2cmd = (is_ipv4_dhcp || is_ipv6_dhcp || is_vowifi2cmd);
 
 	if (is_ipv4_dhcp) {
-		if (skb->data)
-			memcpy(hif->skb_da, skb->data, ETH_ALEN);
-
+		hif->skb_da = skb->data;
 		lut_index = sc2355_find_lut_index(hif, vif);
 		dhcpdata = skb->data + ETHER_HDR_LEN + iphdrlen + 250;
 		if (*dhcpdata == 0x01) {
@@ -977,10 +952,6 @@ static int tx_filter_ip_pkt(struct sk_buff *skb, struct net_device *ndev)
 		if (is_vowifi2cmd && ethhdr->h_proto == htons(ETH_P_IP))
 			pr_info("vowifi, proto=0x%x, tos=0x%x, dest=0x%x\n",
 				ethhdr->h_proto, iphdr->tos, udphdr->dest);
-		if (is_ipv4_dns || is_ipv6_dns)
-			pr_info("dns,check:%x,skb->ip_summed:%d\n",
-				udphdr->check, skb->ip_summed);
-
 		if (skb->ip_summed == CHECKSUM_PARTIAL) {
 			checksum =
 			    (__force __sum16)tx_do_csum(skb->data +
@@ -993,10 +964,6 @@ static int tx_filter_ip_pkt(struct sk_buff *skb, struct net_device *ndev)
 			pr_info("csum:%x,check:%x\n", checksum, udphdr->check);
 			skb->ip_summed = CHECKSUM_NONE;
 		}
-
-		if ((is_ipv4_dns || is_ipv6_dns) && (special_data_flag == 2 ||
-		    (special_data_flag == 1 && vif->prwise_crypto == SPRD_CIPHER_NONE)))
-			return 1;
 
 		sprd_xmit_data2cmd_wq(skb, ndev);
 		return NETDEV_TX_OK;
@@ -1049,14 +1016,14 @@ void sc2355_flush_tx_qoslist(struct tx_mgmt *tx_mgmt, int mode,
 			sprd_free_msg(pos_buf, pos_buf->msglist);
 		}
 
+		spin_unlock_bh(plock);
+
 		atomic_sub(atomic_read
 			   (&tx_mgmt->tx_list[mode]->q_list[ac_index].
 			    p_list[lut_index].l_num),
 			   &tx_mgmt->tx_list[mode]->mode_list_num);
 		atomic_set(&tx_mgmt->tx_list[mode]->q_list[ac_index].
 			   p_list[lut_index].l_num, 0);
-
-		spin_unlock_bh(plock);
 	}
 }
 
@@ -2115,9 +2082,7 @@ int sprd_tx_filter_packet(struct sk_buff *skb, struct net_device *ndev)
 	if (ethhdr->h_proto == htons(ETH_P_PREAUTH))
 		pr_info("incoming PREAUTH packet\n");
 
-	if (skb->data)
-		memcpy(hif->skb_da, skb->data, ETH_ALEN);
-
+	hif->skb_da = skb->data;
 	if (ethhdr->h_proto == htons(ETH_P_IPV6)) {
 		lut_index = sc2355_find_lut_index(hif, vif);
 		if ((vif->mode == SPRD_MODE_AP || vif->mode == SPRD_MODE_P2P_GO) &&

@@ -14,7 +14,8 @@
 #define __WCN_DEBUG_BUS_H__
 
 #include <misc/wcn_integrate_platform.h>
-#include "wcn_integrate_dev.h"
+#include "rf.h"
+#include "wcn_glb.h"
 
 #define DEBUGBUS_TO_DDR_BASE	0x87210000
 #define DEBUGBUS_TO_DDR_LEN	0x2800
@@ -42,7 +43,16 @@
 #define SYSSEL_CFG5_OFFSET	0x74
 #define PAD_DBUS_DATA_OUT_OFFSET	0x50
 
-void wcn_debug_bus_show(struct wcn_device *wcn_dev, char *show);
-void debug_bus_show(char *show);
+struct wcn_debug_bus {
+	phys_addr_t base_addr;
+	u32	maxsz;
+	u8 *dbus_data_pool;
+
+	phys_addr_t phy_reg;
+	/*debug bus base reg */
+	void __iomem *dbus_reg_base;
+	u32 dbus_max_offset;
+	u64 curr_size;
+};
 
 #endif

@@ -2067,8 +2067,8 @@ static int vendor_get_support_feature(struct wiphy *wiphy,
 		feature |= WIFI_FEATURE_TX_TRANSMIT_POWER;
 	}
 	/* bit 24:Enable/Disable firmware roaming */
-	/* CR 1874317:android roam remove gscan coupling */
-	if (priv->fw_capa & SPRD_CAPA_11R_ROAM_OFFLOAD) {
+	if ((priv->fw_capa & SPRD_CAPA_11R_ROAM_OFFLOAD) &&
+	    (priv->fw_capa & SPRD_CAPA_GSCAN)) {
 		pr_info("ROAMING offload supported\n");
 		feature |= WIFI_FEATURE_CONTROL_ROAMING;
 	}
@@ -2553,17 +2553,10 @@ static int vendor_set_ssid_hotlist(struct wiphy *wiphy,
 					type = nla_type(inner_iter);
 				switch (type) {
 				case GSCAN_ATTR_CONFIG_SSID_THR_SSID:
-					if (nla_len(inner_iter) >
-					    IEEE80211_MAX_SSID_LEN * sizeof(unsigned char)) {
-						netdev_err(vif->ndev,
-							   "nla_data for networks nla_type \
-							   0x%x is invalid\n", type);
-							ret = -EINVAL;
-					} else {
-						memcpy(ssid_hotlist_params->ssid[i].ssid,
-						       nla_data(inner_iter),
-						       nla_len(inner_iter));
-					}
+				memcpy(
+				ssid_hotlist_params->ssid[i].ssid,
+				nla_data(inner_iter),
+				IEEE80211_MAX_SSID_LEN * sizeof(unsigned char));
 				break;
 
 				case GSCAN_ATTR_CONFIG_SSID_THR_RSSI_LOW:
@@ -2952,16 +2945,9 @@ static int vendor_set_epno_list(struct wiphy *wiphy,
 					type = nla_type(inner_iter);
 					switch (type) {
 					case ATTR_PNO_SET_LIST_PARAM_EPNO_NETWORK_SSID:
-						if (nla_len(inner_iter) > IEEE80211_MAX_SSID_LEN) {
-							netdev_err(vif->ndev,
-								   "nla_data for networks nla_type \
-								   0x%x is invalid\n", type);
-								ret = -EINVAL;
-						} else {
-							memcpy(epno_network->ssid,
-							       nla_data(inner_iter),
-							       nla_len(inner_iter));
-						}
+						memcpy(epno_network->ssid,
+						       nla_data(inner_iter),
+						       IEEE80211_MAX_SSID_LEN);
 						break;
 
 					case ATTR_PNO_SET_LIST_PARAM_EPNO_NETWORK_FLAGS:

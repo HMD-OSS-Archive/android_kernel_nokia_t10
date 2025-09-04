@@ -1122,24 +1122,9 @@ static int sc27xx_fgu_save_boot_mode(struct sc27xx_fgu_data *data,
 	 * make the user area data available, otherwise we can not save the user
 	 * area data.
 	 */
-	ret = regmap_update_bits(data->regmap,
+	return regmap_update_bits(data->regmap,
 				  data->base + SC27XX_FGU_USER_AREA_CLEAR,
 				  SC27XX_FGU_MODE_AREA_MASK, 0);
-	if (ret) {
-		dev_err(data->dev, "%d Failed to write mode user clr, ret = %d\n", __LINE__, ret);
-		return ret;
-	}
-
-	/*
-	 * Since the user area registers are put on power always-on region,
-	 * then these registers changing time will be a little long. Thus
-	 * here we should delay 200us to wait until values are updated
-	 * successfully.
-	 */
-	usleep_range(200, 210);
-
-	return ret;
-					  
 }
 
 static int sc27xx_fgu_save_last_cap(struct sc27xx_fgu_data *data, int cap)
@@ -1184,24 +1169,9 @@ static int sc27xx_fgu_save_last_cap(struct sc27xx_fgu_data *data, int cap)
 	 * make the user area data available, otherwise we can not save the user
 	 * area data.
 	 */
-
-	ret = regmap_update_bits(data->regmap,
-				 data->base + SC27XX_FGU_USER_AREA_CLEAR,
-				 SC27XX_FGU_CAP_AREA_MASK, 0);
-	if (ret) {
-		dev_err(data->dev, "%d Failed to write user clr, ret = %d\n", __LINE__, ret);
-		return ret;
-	}
-
-	/*
-	 * Since the user area registers are put on power always-on region,
-	 * then these registers changing time will be a little long. Thus
-	 * here we should delay 200us to wait until values are updated
-	 * successfully.
-	 */
-	usleep_range(200, 210);
-
-	return ret;
+	return regmap_update_bits(data->regmap,
+				  data->base + SC27XX_FGU_USER_AREA_CLEAR,
+				  SC27XX_FGU_CAP_AREA_MASK, 0);
 }
 
 /*
@@ -1250,23 +1220,9 @@ static int sc27xx_fgu_save_normal_temperature_cap(struct sc27xx_fgu_data *data, 
 	 */
 	usleep_range(200, 210);
 
-	ret = regmap_update_bits(data->regmap,
-				 data->base + SC27XX_FGU_USER_AREA_CLEAR1,
-				 SC27XX_FGU_CAP_AREA_MASK, 0);
-	if (ret) {
-		dev_err(data->dev, "%d Failed to write user clr1, ret = %d\n", __LINE__, ret);
-		return ret;
-	}
-
-	/*
-	 * Since the user area registers are put on power always-on region,
-	 * then these registers changing time will be a little long. Thus
-	 * here we should delay 200us to wait until values are updated
-	 * successfully.
-	 */
-	usleep_range(200, 210);
-
-	return ret;
+	return regmap_update_bits(data->regmap,
+				  data->base + SC27XX_FGU_USER_AREA_CLEAR1,
+				  SC27XX_FGU_CAP_AREA_MASK, 0);
 }
 
 static int sc27xx_fgu_read_normal_temperature_cap(struct sc27xx_fgu_data *data, int *cap)
@@ -1502,7 +1458,6 @@ static int sc27xx_fgu_get_boot_capacity(struct sc27xx_fgu_data *data, int *cap)
 
 	data->is_first_poweron = true;
 	dev_info(data->dev, "First_poweron: pocv_uv = %d, cap = %d\n", pocv_uv, *cap);
-	*cap = pocv_cap;
 	return sc27xx_fgu_save_boot_mode(data, SC27XX_FGU_NORMAIL_POWERTON);
 }
 
@@ -2486,8 +2441,10 @@ static int sc27xx_fgu_set_property(struct power_supply *psy,
 	switch (psp) {
 	case POWER_SUPPLY_PROP_CAPACITY:
 		ret = sc27xx_fgu_save_last_cap(data, val->intval);
-		if (ret < 0) 
+		if (ret < 0) {
 			dev_err(data->dev, "failed to save battery capacity\n");
+			goto error;
+		}
 
 		ret = sc27xx_fgu_save_normal_temperature_cap(data, data->normal_temp_cap);
 		if (ret < 0)
@@ -2651,6 +2608,7 @@ static int sc27xx_fgu_set_property(struct power_supply *psy,
 		ret = -EINVAL;
 	}
 
+error:
 	mutex_unlock(&data->lock);
 	return ret;
 }

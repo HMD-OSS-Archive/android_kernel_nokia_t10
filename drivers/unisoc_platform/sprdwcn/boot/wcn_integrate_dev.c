@@ -47,8 +47,6 @@
 #include "../include/wcn_dbg.h"
 #include "wcn_txrx.h"
 #include "wcn_gnss_dump.h"
-#include "wcn_debug_bus.h"
-#include "wcn_pm_qos.h"
 
 #define SUFFIX "androidboot.slot_suffix="
 
@@ -891,29 +889,28 @@ static int wcn_parse_dt(struct platform_device *pdev,
 	wcn_dev->maxsz = res.end - res.start + 1;
 	WCN_INFO("cp base = %llu, size = 0x%x\n",
 		 (u64)wcn_dev->base_addr, wcn_dev->maxsz);
+
 	if (strcmp(wcn_dev->name, WCN_MARLIN_DEV_NAME) == 0) {
-		wcn_dev->db_to_ddr_disable = of_property_read_bool(np,
-				"sprd,debugbus-to-ddr-disable");
-		if (wcn_dev->db_to_ddr_disable == true) {
-			WCN_INFO("Debugbus data does not need to be saved to DDR\n");
-			wcn_dev->dbus.base_addr = 0xffffffff; /* invalid addr */
+		index = 1;
+		ret = of_address_to_resource(np, index, &res);
+		if (ret) {
+			WCN_INFO("Use temporary debugbus DDR\n");
+			wcn_dev->dbus.base_addr = DEBUGBUS_TO_DDR_BASE;
 			wcn_dev->dbus.maxsz = DEBUGBUS_TO_DDR_LEN;
 		} else {
-			index++;
-			ret = of_address_to_resource(np, index, &res);
-			if (ret) {
-				WCN_INFO("Use temporary debugbus DDR\n");
-				wcn_dev->dbus.base_addr = DEBUGBUS_TO_DDR_BASE;
-				wcn_dev->dbus.maxsz = DEBUGBUS_TO_DDR_LEN;
-			} else {
-				wcn_dev->dbus.base_addr = res.start;
-				wcn_dev->dbus.maxsz = res.end - res.start + 1;
-			}
+			wcn_dev->dbus.base_addr = res.start;
+			wcn_dev->dbus.maxsz = res.end - res.start + 1;
 		}
-		WCN_INFO("index = %d, dbus base = 0x%x, size = 0x%x\n", index,
-			 (u64)wcn_dev->dbus.base_addr, wcn_dev->dbus.maxsz);
 
-		index++;
+		WCN_INFO("dbus base = 0x%x, size = 0x%x\n",
+			 (u64)wcn_dev->dbus.base_addr, wcn_dev->dbus.maxsz);
+		wcn_dev->dbus.dbus_data_pool = kzalloc(wcn_dev->dbus.maxsz, GFP_KERNEL);
+		if (!wcn_dev->dbus.dbus_data_pool) {
+			WCN_ERR("%s fail to malloc\n", __func__);
+			return -ENOMEM;
+		}
+
+		index = 2;
 		ret = of_address_to_resource(np, index, &res);
 		if (ret) {
 			WCN_INFO("Use temporary debugbus register\n");
@@ -926,13 +923,10 @@ static int wcn_parse_dt(struct platform_device *pdev,
 			wcn_dev->dbus.dbus_reg_base = of_iomap(np, index);
 		}
 
-		WCN_INFO("index = %d, phy_reg=0x%x,size=0x%x,map to dbus_reg_base=0x%x\n", index,
+		WCN_INFO("phy_reg=0x%x,size=0x%x,map to dbus_reg_base=0x%x\n",
 			(u64)wcn_dev->dbus.phy_reg, wcn_dev->dbus.dbus_max_offset,
 			wcn_dev->dbus.dbus_reg_base);
 	}
-	wcn_dev->pm_qos_enable = of_property_read_bool(np, "sprd,wcn-pm-qos-enable");
-	WCN_INFO("%s pm_qos_enable=%d\n", wcn_dev->name, wcn_dev->pm_qos_enable);
-
 	ret = of_property_read_string(np, "sprd,file-name",
 				      (const char **)&wcn_dev->file_path);
 	if (!ret)
@@ -1325,8 +1319,6 @@ int wcn_probe(struct platform_device *pdev)
 		if (wcn_dev->need_sync_efuse)
 			wcn_marlin_write_efuse();
 		loopcheck_init();
-		if (wcn_dev->pm_qos_enable)
-			wcn_pm_qos_init();
 		if (wcn_platform_chip_type() == WCN_PLATFORM_TYPE_QOGIRL6)
 			wcn_dfs_status_clear();
 	} else if (strcmp(wcn_dev->name, WCN_GNSS_DEV_NAME) == 0) {
@@ -1377,8 +1369,6 @@ int wcn_remove(struct platform_device *pdev)
 	cancel_delayed_work_sync(&wcn_dev->probe_power_wq);
 	cancel_work_sync(&wcn_dev->firmware_init_wq);
 	if (wcn_dev_is_marlin(wcn_dev)) {
-		if (wcn_dev->pm_qos_enable)
-			wcn_pm_qos_exit();
 		loopcheck_deinit();
 		mdbg_atcmd_owner_deinit();
 		wcn_gnss_dump_exit();

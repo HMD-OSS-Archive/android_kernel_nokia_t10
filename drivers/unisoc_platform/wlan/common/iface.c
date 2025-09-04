@@ -380,15 +380,16 @@ static int iface_open(struct net_device *ndev)
 
 	netdev_info(ndev, "Power on WCN (%d time)\n",
 		    atomic_read(&hif->power_cnt));
+	if ((vif->mode == SPRD_MODE_AP || vif->mode == SPRD_MODE_STATION) &&
+		(atomic_read(&hif->power_cnt) == 1)) {
+		pr_info("softap or station already open!,no need power on\n");
+		return 0;
+	}
 	ret = sprd_iface_set_power(hif, true);
 	if (ret)
 		return ret;
 
-	ret = sprd_init_fw(vif);
-	if (!ret && vif->wdev.iftype == NL80211_IFTYPE_AP) {
-		netif_carrier_off(ndev);
-		return 0;
-	}
+	sprd_init_fw(vif);
 	netif_start_queue(ndev);
 
 	return 0;

@@ -159,36 +159,6 @@ void sprdwl_net_flowcontrl(struct sprdwl_priv *priv,
 	else
 		sprdwl_netflowcontrl_all(priv, state);
 }
-extern struct throughput_sta throughput_static;
-#define DISABLE_PD_THRESHOLD (25 * 0x100000)  //200Mbit/s  or 25Mbyte/s
-void sc2355_sipc_throughput_ctl_core_pd(struct sprdwl_priv *priv, unsigned int len)
-{
-	throughput_static.tx_bytes += len;
-	if (time_after(jiffies, throughput_static.last_time +  msecs_to_jiffies(1000))){ 
-		spin_lock_bh(&throughput_static.lock);
-		throughput_static.last_time = jiffies;
-		if (throughput_static.tx_bytes >= DISABLE_PD_THRESHOLD) {
-			if (!throughput_static.disable_pd_flag)	{
-				throughput_static.disable_pd_flag = true;
-				// forbid core powerdown
-				sprdwcn_bus_pm_qos_set(WIFI_TX_HIGH_THROUGHPUT, true);
-                                mod_timer(&throughput_static.tp_recovery_timer, jiffies + (TP_RECOVERY_TIMEOUT * HZ / 1000));
-				
-			}			
-		} else {			
-			if (throughput_static.disable_pd_flag) {
-				throughput_static.disable_pd_flag = false;
-				//allow core powerdown
-				sprdwcn_bus_pm_qos_set(WIFI_TX_HIGH_THROUGHPUT, false);
-				del_timer_sync(&throughput_static.tp_recovery_timer);
-                          	
-			}
-
-		}
-		throughput_static.tx_bytes = 0;
-		spin_unlock_bh(&throughput_static.lock);
-	}
-}
 
 static netdev_tx_t sprdwl_start_xmit(struct sk_buff *skb, struct net_device *ndev)
 {
@@ -200,7 +170,6 @@ static netdev_tx_t sprdwl_start_xmit(struct sk_buff *skb, struct net_device *nde
 	struct sprdwl_intf *intf = (struct sprdwl_intf *)vif->priv->hw_priv;
 	u8 *data_temp;
 	struct sprdwl_eap_hdr *eap_temp;
-	unsigned int skb_len = 0;
 
 	if (intf->suspend_mode != SPRDWL_PS_RESUMED) {
 		wl_err("not resumed, drop skb\n");
@@ -325,8 +294,7 @@ static netdev_tx_t sprdwl_start_xmit(struct sk_buff *skb, struct net_device *nde
 	 * sockets.
 	 */
 	sk_pacing_shift_update(skb->sk, intf->tsq_shift);
-	skb_len = skb->len;
-	sc2355_sipc_throughput_ctl_core_pd(vif->priv, skb_len);
+
 #if !defined(SC2355_FTR)
 	/* sprdwl_send_data: offset use 2 for cp bytes align */
 	ret = sprdwl_send_data(vif, msg, skb, 2);
@@ -343,15 +311,13 @@ static netdev_tx_t sprdwl_start_xmit(struct sk_buff *skb, struct net_device *nde
 		return NETDEV_TX_OK;
 	}
 
-	vif->ndev->stats.tx_bytes += skb_len;
+	vif->ndev->stats.tx_bytes += skb->len;
 	vif->ndev->stats.tx_packets++;
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)
 	ndev->trans_start = jiffies;
 #endif
-#if 0
 	print_hex_dump_debug("TX packet: ", DUMP_PREFIX_OFFSET,
 			     16, 1, skb->data, skb->len, 0);
-#endif
 out:
 	return NETDEV_TX_OK;
 }
@@ -438,7 +404,6 @@ static void sprdwl_tx_timeout(struct net_device *ndev)
 #define CMD_11V_SET_CFG			"11VCFG_SET"
 #define CMD_11V_WNM_SLEEP		"WNM_SLEEP"
 #define CMD_SET_MAX_CLIENTS		"MAX_STA"
-#define CMD_SET_SAR				"SET_SAR"
 
 static int sprdwl_priv_cmd(struct net_device *ndev, struct ifreq *ifr)
 {
@@ -657,7 +622,7 @@ int sprdwl_set_miracast(struct net_device *ndev, struct ifreq *ifr)
 		return -EINVAL;
 
 	/*add length check to avoid invalid NULL ptr*/
-	if ((priv_cmd.total_len <= 0) || (SPRDWL_MAX_CMD_TXLEN < priv_cmd.total_len)) {
+	if ((!priv_cmd.total_len) || (SPRDWL_MAX_CMD_TXLEN < priv_cmd.total_len)) {
 		netdev_err(ndev, "%s: priv cmd total len is invalid\n", __func__);
 		return -EINVAL;
 	}
@@ -712,7 +677,6 @@ static int sprdwl_set_power_save(struct net_device *ndev, struct ifreq *ifr)
 		netdev_info(ndev, "%s: set suspend mode,value : %d\n",
 			    __func__, value);
 		priv->is_screen_off = value;
-
 		ret = sprdwl_power_save(priv, vif->ctx_id,
 					SPRDWL_SCREEN_ON_OFF, value);
 	} else if (!strncasecmp(command, CMD_SET_FCC_CHANNEL,
@@ -725,15 +689,6 @@ static int sprdwl_set_power_save(struct net_device *ndev, struct ifreq *ifr)
 			    __func__, value);
 		ret = sprdwl_power_save(priv, vif->ctx_id,
 					SPRDWL_SET_FCC_CHANNEL, value);
-	} else if (!strncasecmp(command, CMD_SET_SAR,
-				strlen(CMD_SET_SAR))) {
-		skip = strlen(CMD_SET_SAR) + 1;
-		ret = kstrtoint(command + skip, 0, &value);
-		if (ret)
-			goto out;
-		netdev_info(ndev, "%s: set sar,value : %d\n",
-			    __func__, value);
-		ret = sprdwl_set_sar(priv, vif, SPRDWL_SET_SAR_ABSOLUTE, value);
 	} else {
 		netdev_err(ndev, "%s command not support\n", __func__);
 		ret = -ENOTSUPP;
@@ -816,20 +771,10 @@ static int sprdwl_set_p2p_mac(struct net_device *ndev, struct ifreq *ifr)
 	int ret = 0;
 	struct sprdwl_vif *tmp1, *tmp2;
 	u8 addr[ETH_ALEN] = {0};
-	#define P2P_MAC_SKIP_LEN 11
-
 	if (!ifr->ifr_data)
 			return -EINVAL;
 	if (copy_from_user(&priv_cmd, ifr->ifr_data, sizeof(priv_cmd)))
 			return -EFAULT;
-
-	/*add length check to avoid invalid NULL ptr*/
-	if ((priv_cmd.total_len < P2P_MAC_SKIP_LEN + ETH_ALEN) ||
-		(SPRDWL_MAX_CMD_TXLEN < priv_cmd.total_len)) {
-		netdev_err(ndev, "%s: priv cmd total len is invalid\n", __func__);
-		return -EINVAL;
-	}
-
 	command = kmalloc(priv_cmd.total_len, GFP_KERNEL);
 	if (!command)
 			return -ENOMEM;
@@ -838,7 +783,7 @@ static int sprdwl_set_p2p_mac(struct net_device *ndev, struct ifreq *ifr)
 			goto out;
 	}
 
-	memcpy(addr, command + P2P_MAC_SKIP_LEN, ETH_ALEN);
+	memcpy(addr, command + 11, ETH_ALEN);
 	netdev_info(ndev, "p2p dev random addr is %pM\n", addr);
 	if (is_multicast_ether_addr(addr)) {
 		netdev_err(ndev, "%s invalid addr\n", __func__);
@@ -1037,7 +982,7 @@ static int sprdwl_set_mac(struct net_device *dev, void *addr)
 	int ret;
 	struct sprdwl_vif *vif = netdev_priv(dev);
 	struct sockaddr *sa = (struct sockaddr *)addr;
-	struct sprdwl_intf *intf = g_intf;
+
 	if (!dev) {
 		netdev_err(dev, "Invalid net device\n");
 		return -EINVAL;
@@ -1055,25 +1000,25 @@ static int sprdwl_set_mac(struct net_device *dev, void *addr)
 			vif->has_rand_mac = true;
 			memcpy(vif->random_mac, sa->sa_data, ETH_ALEN);
 			memcpy(dev->dev_addr, sa->sa_data, ETH_ALEN);
-			if (atomic_read(&intf->power_cnt) != 0) {
-				netdev_info(dev, "set random mac to cp2: %pM\n",
-					    vif->random_mac);
-				ret = wlan_cmd_set_rand_mac(vif->priv, vif->ctx_id,
-							SPRDWL_CONNECT_RANDOM_ADDR, sa->sa_data);
-				if (ret) {
-					netdev_err(dev, "%s set station random mac error\n",
-						   __func__);
-					return -EFAULT;
-				}
-			}
 		} else {
 			vif->has_rand_mac = false;
 			netdev_info(dev, "need clear random mac for sta/softap mode\n");
 			memset(vif->random_mac, 0, ETH_ALEN);
-			memcpy(dev->dev_addr, vif->mac, ETH_ALEN);
-                }
+			memcpy(dev->dev_addr, vif->mac, ETH_ALEN);																						}
 	}
-	
+
+	if (vif->dis_random_flag == 1) {
+		if (vif->has_rand_mac) {
+			netdev_info(dev, "set random mac after disconnect: %pM\n",
+					vif->random_mac);
+			ret = wlan_cmd_set_rand_mac(vif->priv, vif->ctx_id,
+							SPRDWL_CONNECT_RANDOM_ADDR, sa->sa_data);
+			if (ret)
+				netdev_info(dev, "set random mac failed after disconnect!\n");
+		}
+		vif->dis_random_flag = 0;
+	}
+
 	if (vif->mode == SPRDWL_MODE_P2P_CLIENT || vif->mode == SPRDWL_MODE_P2P_GO) {
 		if (!is_zero_ether_addr(sa->sa_data)) {
 			netdev_info(dev, "%s vif-> mac : %pM\n", __func__, vif->mac);
@@ -1102,6 +1047,7 @@ static int sprdwl_set_mac(struct net_device *dev, void *addr)
 			memcpy(dev->dev_addr, vif->mac, ETH_ALEN);
 		}
 	}
+
 	/*return success to pass vts test*/
 	return 0;
 }
@@ -1669,12 +1615,11 @@ static int sprdwl_host_reset(struct notifier_block *nb,
 {
 	struct sprdwl_vif *vif;
 	struct sprdwl_intf *intf;
+
 	struct sprdwl_cmd *cmd = &g_sprdwl_cmd;
 	struct sprdwl_priv *priv;
 	enum sprdwl_mode sprdwl_mode = SPRDWL_MODE_STATION;
 	u8 mode_found = 0;
-
-
 	char *envp[3] = {
 		[0] = "SOURCE=unisocwl",
 		[1] = "EVENT=FW_ERROR",
@@ -1753,8 +1698,6 @@ int sprdwl_core_init(struct device *dev, struct sprdwl_priv *priv)
 	qos_enable(1);
 #endif
 	sprdwl_init_npi();
-
-	sprdwl_fcc_init();
 
 	trace_info_init();
 

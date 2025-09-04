@@ -2374,7 +2374,6 @@ void wcn_chip_power_off(void)
 	}
 
 	mutex_lock(&marlin_dev->power_lock);
-	sprdwcn_bus_runtime_put();
 	chip_power_off(0);
 	mutex_unlock(&marlin_dev->power_lock);
 }
@@ -3185,7 +3184,6 @@ void marlin_shutdown(struct platform_device *pdev)
 		wcn_avdd12_bound_xtl(false);
 		wcn_wifipa_bound_xtl(false);
 		wifipa_enable(0);
-		marlin_analog_power_enable(false);
 		marlin_chip_en(false, false);
 	}
 	pr_info("%s end\n", __func__);

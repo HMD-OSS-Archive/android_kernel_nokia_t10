@@ -213,11 +213,11 @@ void sprdwl_flush_tx_qoslist(struct sprdwl_tx_msg *tx_msg, int mode, int ac_inde
 			sprdwl_free_msg_buf(pos_buf, pos_buf->msglist);
 		}
 
+		spin_unlock_bh(plock);
 
 		atomic_sub(atomic_read(&tx_msg->tx_list[mode]->q_list[ac_index].p_list[lut_index].l_num),
 					&tx_msg->tx_list[mode]->mode_list_num);
 		atomic_set(&tx_msg->tx_list[mode]->q_list[ac_index].p_list[lut_index].l_num, 0);
-		spin_unlock_bh(plock);
 	}
 }
 
@@ -1113,13 +1113,8 @@ static int sprdwl_tx_eachmode_data(struct sprdwl_intf *intf,
 				if (p_list_num[i][j] ==  0)
 					continue;
 				add_xmit_list_tail(tx_msg, p_list, p_list_num[i][j]);
-				spin_lock_bh(&p_list->p_lock);
-				if (atomic_read(&p_list->l_num)) {
-					atomic_sub(p_list_num[i][j], &p_list->l_num);
-					atomic_sub(p_list_num[i][j],
-						   &tx_list->mode_list_num);
-				}
-				spin_unlock_bh(&p_list->p_lock);
+				atomic_sub(p_list_num[i][j], &p_list->l_num);
+				atomic_sub(p_list_num[i][j], &tx_list->mode_list_num);
 				wl_debug("%s, %d, mode=%d, TID=%d, lut=%d, %d add to xmit_list, then l_num=%d, mode_list_num=%d\n",
 					 __func__, __LINE__, mode, i, j,
 					 p_list_num[i][j],
@@ -1185,12 +1180,8 @@ static int sprdwl_tx_eachmode_data(struct sprdwl_intf *intf,
 			add_xmit_list_tail(tx_msg,
 					   &q_list->p_list[j],
 					   min_num);
-			spin_lock_bh(&q_list->p_list[j].p_lock);
-			if (atomic_read(&q_list->p_list[j].l_num)) {
-				atomic_sub(min_num, &q_list->p_list[j].l_num);
-				atomic_sub(min_num, &tx_list->mode_list_num);
-			}
-			spin_unlock_bh(&q_list->p_list[j].p_lock);
+			atomic_sub(min_num, &q_list->p_list[j].l_num);
+			atomic_sub(min_num, &tx_list->mode_list_num);
 			wl_debug("%s, %d, mode=%d, TID=%d, lut=%d, %d add to xmit_list, then l_num=%d, mode_list_num=%d\n",
 				 __func__, __LINE__, mode, i, j,
 				 min_num,
@@ -1686,7 +1677,6 @@ int sprdwl_sc2355_reset(struct sprdwl_intf *intf)
 		return -1;
 	}
 
-
 	list_for_each_entry_safe(vif, tmp, &priv->vif_list, vif_node) {
 		int ciphyr_type, key_index;
 		int ciphyr_type_max = 2, key_index_max = 6;
@@ -1773,9 +1763,6 @@ int sprdwl_sc2355_reset(struct sprdwl_intf *intf)
 	/* when cp2 hang and reset, claer hang_recvery_status */
 	wl_info("%s set hang recovery status to END, %d\n", __func__, __LINE__);
 	tx_msg->hang_recovery_status = HANG_RECOVERY_END;
-
-	wl_info("%s set suspend_mode to RESUMED, %d\n", __func__, __LINE__);
-	intf->suspend_mode = SPRDWL_PS_RESUMED;
 
 	return 0;
 }
@@ -2016,10 +2003,9 @@ int sprdwl_tx_mc_pkt(struct sk_buff *skb, struct net_device *ndev)
 	vif = netdev_priv(ndev);
 	intf = (struct sprdwl_intf *)vif->priv->hw_priv;
 
-	if (skb->data == NULL)/*TODO*/
+	intf->skb_da = skb->data;
+	if (intf->skb_da == NULL)/*TODO*/
 		return 1;
-	else
-		memcpy(intf->skb_da, skb->data, ETH_ALEN);
 
 	if (is_multicast_mac_addr(intf->skb_da) && vif->mode == SPRDWL_MODE_AP) {
 		wl_info("%s,AP mode, multicast bssid: %02x:%02x:%02x:%02x:%02x:%02x\n", __func__,
@@ -2169,7 +2155,7 @@ int sprdwl_tx_filter_ip_pkt(struct sk_buff *skb, struct net_device *ndev)
 
 	if (is_ipv4_dhcp) {
 		wl_info("filter DHCP packet\n");
-		memcpy(intf->skb_da, skb->data, ETH_ALEN);
+		intf->skb_da = skb->data;
 		lut_index = sprdwl_find_lut_index(intf, vif);
 		dhcpdata = skb->data + ETHER_HDR_LEN + iphdrlen + 250;
 		if (*dhcpdata == 0x01) {
@@ -2249,7 +2235,7 @@ int sprdwl_tx_filter_packet(struct sk_buff *skb, struct net_device *ndev)
 	if (ethhdr->h_proto == htons(ETH_P_PREAUTH))
 		wl_info("incoming PREAUTH packet\n");
 
-	memcpy(intf->skb_da, skb->data, ETH_ALEN);
+	intf->skb_da = skb->data;
 	if (ethhdr->h_proto == htons(ETH_P_IPV6)) {
 		lut_index = sprdwl_find_lut_index(intf, vif);
 		if ((vif->mode == SPRDWL_MODE_AP || vif->mode == SPRDWL_MODE_P2P_GO) &&

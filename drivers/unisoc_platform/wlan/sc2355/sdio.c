@@ -693,7 +693,7 @@ unsigned char sc2355_find_lut_index(struct sprd_hif *hif, struct sprd_vif *vif)
 {
 	unsigned char i;
 
-	if (is_zero_ether_addr(hif->skb_da))
+	if (!hif->skb_da)
 		goto out;
 
 	pr_debug("%s,bssid: %02x:%02x:%02x:%02x:%02x:%02x\n", __func__,
@@ -809,8 +809,7 @@ int sc2355_hif_fill_msdu_dscr(struct sprd_vif *vif,
 #endif
 	}
 
-	if (skb->data)
-		memcpy(hif->skb_da, skb->data, ETH_ALEN);
+	hif->skb_da = skb->data;
 
 	lut_index = sc2355_find_lut_index(hif, vif);
 	if (lut_index < 6 && (!sc2355_is_group(hif->skb_da))) {
@@ -1083,10 +1082,6 @@ void sc2355_event_sta_lut(struct sprd_vif *vif, u8 *data, u16 len)
 	}
 
 	i = sta_lut->sta_lut_index;
-	if (i >= MAX_LUT_NUM) {
-		pr_err("%s, error sta_lut_index %d!\n", __func__, i);
-		return;
-	}
 
 	pr_info("ctx_id:%d,action:%d,lut:%d\n", sta_lut->ctx_id,
 		sta_lut->action, sta_lut->sta_lut_index);
@@ -1663,7 +1658,6 @@ static struct sprd_hif_ops sc2355_sdio_ops = {
 	.reset_self = sc2355_reset_self,
 #endif
 	.throughput_ctl_pd = sc2355_sdio_throughput_ctl_core_pd,
-	.tx_flush = sc2355_tx_flush,
 };
 
 extern struct sprd_chip_ops sc2355_chip_ops;

@@ -502,7 +502,7 @@ static int sprd_hsphy_probe(struct platform_device *pdev)
 
 	calimode = sprd_hsphy_cali_mode();
 	if (calimode) {
-		//phy->vdd_vol = FULLSPEED_USB33_TUNE;
+		phy->vdd_vol = FULLSPEED_USB33_TUNE;
 		dev_info(dev, "calimode vdd_vol:%d\n", phy->vdd_vol);
 	}
 

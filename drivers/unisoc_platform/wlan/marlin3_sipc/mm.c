@@ -382,8 +382,6 @@ static struct sk_buff *mm_single_buffer_unlink(struct sprdwl_mm *mm_entry,
 	struct sipc_buf_node *node = NULL;
 	unsigned long phy_addr = 0;
 	struct sipc_buf_mm *rx_buf = NULL;
-	unsigned long flags = 0;
-	struct sprdwl_msg_list *list;
 #endif
 
 	if (rx_if->intf->priv->hw_type == SPRDWL_HW_SC2355_PCIE)
@@ -400,25 +398,17 @@ static struct sk_buff *mm_single_buffer_unlink(struct sprdwl_mm *mm_entry,
 
 	if (SPRDWL_HW_SIPC == rx_if->intf->priv->hw_type) {
 #ifdef SIPC_SUPPORT
-		list = &(rx_buf->nlist);
-		spin_lock_irqsave(&list->busylock, flags);
 		memcpy_fromio(&node, buffer + SPRDWL_MAX_DATA_RXLEN, sizeof(node));
 		if (node && node->priv) {
 			skb = node->priv;
-			if (IS_ERR(skb)){
-				spin_unlock_irqrestore(&list->busylock, flags);
-				return NULL;
-			}
 			skb_unlink(skb, &mm_entry->buffer_list);
 			CLEAR_ADDR(skb->data, sizeof(skb));
 		} else {
 			/*assert is better*/
 			wl_err("%s node or addr is null, phy 0x%lx,\
 				sipc address 0x%lx\n", __func__, phy_addr, pcie_addr);
-			spin_unlock_irqrestore(&list->busylock, flags);
 			return NULL;
 		}
-		spin_unlock_irqrestore(&list->busylock, flags);
 #endif
 	} else {
 		RESTORE_ADDR(skb, buffer, sizeof(struct sk_buff *));

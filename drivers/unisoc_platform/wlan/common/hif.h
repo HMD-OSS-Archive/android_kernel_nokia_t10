@@ -174,7 +174,7 @@ struct sprd_hif {
 
 	struct sprd_peer_entry peer_entry[MAX_LUT_NUM];
 	unsigned long tx_num[MAX_LUT_NUM];
-	unsigned char skb_da[ETH_ALEN];
+	unsigned char *skb_da;
 
 	int hif_offset;
 	unsigned char rx_cmd_port;
@@ -236,7 +236,6 @@ struct sprd_hif_ops {
 	int (*reset_self)(struct sprd_priv *priv);
 #endif
 	void (*throughput_ctl_pd)(unsigned int len);
-	void (*tx_flush)(struct sprd_hif *hif, struct sprd_vif *vif);
 };
 
 void sprd_clean_work(struct sprd_priv *priv);
@@ -358,12 +357,6 @@ static inline void sprd_hif_throughput_ctl_pd(struct sprd_hif *hif, unsigned int
 {
 	if (hif->ops->throughput_ctl_pd)
 		hif->ops->throughput_ctl_pd(len);
-}
-
-static inline void sprd_hif_tx_flush(struct sprd_hif *hif, struct sprd_vif *vif)
-{
-	if (hif->ops->tx_flush)
-		hif->ops->tx_flush(hif, vif);
 }
 
 #endif

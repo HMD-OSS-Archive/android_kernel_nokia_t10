@@ -26,7 +26,6 @@
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
 #include <linux/pm_wakeup.h>
-#include <linux/delay.h>
 
 #define ETA6937_REG_0					0x0
 #define ETA6937_REG_1					0x1
@@ -148,13 +147,10 @@
 #define ETA6937_IIN_LIM_SEL		(1)
 #define ETA6937_REG_ICHG_OFFSET		(0)
 #define ETA6937_REG_IIN_LIMIT1_MAX	(3000000)
-static uint32_t charge_en_gpio;
 
-#define ENABLE_CHARGE 1
-#define DISABLE_CHARGE 0
+#define ENABLE_CHARGE 0
+#define DISABLE_CHARGE 1
 
-#define ETA6937_ROLE_MASTER_DEFAULT            1       
-#define ETA6937_ROLE_SLAVE                     2 
 #define ETA6937_WAKE_UP_MS              2000
 
 static int eta6937_max_chg_cur[] = {
@@ -227,7 +223,6 @@ struct eta6937_charger_info {
 	struct alarm wdg_timer;
 	bool need_reinit;
 	int termination_cur;
-	u32 role; 
 };
 
 static int eta6937_charger_set_limit_current(struct eta6937_charger_info *info, u32 limit_cur);
@@ -291,22 +286,6 @@ static int eta6937_update_bits(struct eta6937_charger_info *info, u8 reg, u8 mas
 	return eta6937_write(info, reg, v);
 }
 
-static void eta6937_dump_register(struct eta6937_charger_info *info)
-{
-#if 1//get all  register value
-       {
-               int i;
-               u8 reg_val;
-               for(i=0;i<=7;i++)
-               {
-                       eta6937_read(info,i,&reg_val);
-                       printk("[%s]: reg[%d] = 0x%02x\n",__func__,i,reg_val);
-                       s_reg_value[i] = reg_val;
-               }
-       }
-#endif
-}
-
 static int eta6937_charger_set_max_batt_reg_vol(struct eta6937_charger_info *info, u32 vol)
 {
 	u8 reg_val;
@@ -318,8 +297,6 @@ static int eta6937_charger_set_max_batt_reg_vol(struct eta6937_charger_info *inf
 
 	reg_val = (vol - ETA6937_CHG_VMREG_MIN) / ETA6937_CHG_VMREG_STEP;
 
-	eta6937_update_bits(info, ETA6937_REG_6,ETA6937_REG_VMREG_MASK, reg_val);//ww6 add doblue write reg06 
-	eta6937_update_bits(info,ETA6937_REG_0,ETA6937_REG_VMREG_MASK,ETA6937_REG_VMREG_SHIFT);//ww6 add doblue write reg06 
 	return eta6937_update_bits(info, ETA6937_REG_6, ETA6937_REG_VMREG_MASK,
 				   (reg_val << ETA6937_REG_VMREG_SHIFT));
 }
@@ -352,8 +329,6 @@ static int eta6937_charger_set_max_chg_cur(struct eta6937_charger_info *info, u3
 
 	reg_val = i - 1;
 
-	eta6937_update_bits(info, ETA6937_REG_6,ETA6937_REG_IMCHRG_MASK,reg_val << ETA6937_REG_IMCHRG_SHIFT);//ww6 add doblue write reg06 
-	eta6937_update_bits(info,ETA6937_REG_0,ETA6937_REG_IMCHRG_MASK,ETA6937_REG_IMCHRG_SHIFT);//ww6 add doblue write reg06 
 	return eta6937_update_bits(info, ETA6937_REG_6, ETA6937_REG_IMCHRG_MASK,
 				    reg_val << ETA6937_REG_IMCHRG_SHIFT);
 }
@@ -370,11 +345,11 @@ static int eta6937_charger_hw_init(struct eta6937_charger_info *info)
 
 		info->cur.sdp_limit = 500000;
 		info->cur.sdp_cur = 500000;
-		info->cur.dcp_limit = 20000000;
-		info->cur.dcp_cur = 2000000;
-		info->cur.cdp_limit = 11500000;
-		info->cur.cdp_cur = 1150000;
-		info->cur.unknown_limit = 5000000;
+		info->cur.dcp_limit = 1500000;
+		info->cur.dcp_cur = 1500000;
+		info->cur.cdp_limit = 1000000;
+		info->cur.cdp_cur = 1000000;
+		info->cur.unknown_limit = 500000;
 		info->cur.unknown_cur = 500000;
 
 		/*
@@ -403,67 +378,62 @@ static int eta6937_charger_hw_init(struct eta6937_charger_info *info)
 		sprd_battery_put_battery_info(info->psy_usb, &bat_info);
 	}
 
+	if (of_device_is_compatible(info->dev->of_node,
+				    "eta,eta6937_chg")) {
 		ret = eta6937_update_bits(info, ETA6937_REG_4,
 					  ETA6937_REG_RESET_MASK,
-					  ETA6937_REG_RESET_SHIFT);
+					  ETA6937_REG_RESET_MASK);
 		if (ret) {
 			dev_err(info->dev, "reset eta6937 failed ret = %d\n", ret);
-			//return ret;
-			goto out;
+			return ret;
 		}
 
 		ret = eta6937_charger_set_max_batt_reg_vol(info,
 					voltage_max_microvolt);
 		if (ret) {
 			dev_err(info->dev, "set eta6937 safety vol failed ret = %d\n", ret);
-			//return ret;
-			goto out;
+			return ret;
 		}
 
 		ret = eta6937_charger_set_max_chg_cur(info,
 					info->cur.dcp_cur);
 		if (ret) {
 			dev_err(info->dev, "set eta6937 safety cur failed, ret = %d\n", ret);
-			//return ret;
-			goto out;
+			return ret;
+		}
 	}
 
 	/* do not force charge to 550mA */
 	ret = eta6937_update_bits(info, ETA6937_REG_5, ETA6937_REG_LOW_CHG_MASK, 0);
 	if (ret) {
 		dev_err(info->dev, "release eta6937 force charge failed ret = %d\n", ret);
-		//return ret;
-		goto out;
+		return ret;
 	}
 	/* set wake battery voltage threshold 3.4V */
 	ret = eta6937_update_bits(info, ETA6937_REG_1, ETA6937_REG_VLOWV_MASK, 0);
 	if (ret) {
 		dev_err(info->dev, "set eta6937 weak voltage threshold failed ret = %d\n", ret);
-		//return ret;
-		goto out;
+		return ret;
 	}
 	/* set ichg offset , ichg begain from 550mA or 650mA*/
 	ret = eta6937_update_bits(info, ETA6937_REG_4, ETA6937_REG_ICHG_OFFSET_MASK,
 				  ETA6937_REG_ICHG_OFFSET << ETA6937_REG_ICHG_OFFSET_SHIFT);
 	if (ret) {
 		dev_err(info->dev, "set eta6937 io level failed ret = %d\n", ret);
-		//return ret;
-		goto out;
+		return ret;
 	}
 	/*set VOREG 4.3V?*/
 	ret = eta6937_update_bits(info, ETA6937_REG_2, ETA6937_REG_VOREG_MASK,
 				  ETA6937_REG_VOREG << ETA6937_REG_VOREG_SHIFT);
 	if (ret) {
 		dev_err(info->dev, "set eta6937 VOREG failed ret = %d\n", ret);
-		//return ret;
-		goto out;
+		return ret;
 	}
 	/*Disable termination charge current function*/
 	ret = eta6937_update_bits(info, ETA6937_REG_1, ETA6937_REG_TE_MASK, 0);
 	if (ret) {
 		dev_err(info->dev, "set eta6937 terminal cur failed ret = %d\n", ret);
-		//return ret;
-		goto out;
+		return ret;
 	}
 
 	/*Feed Watchdog*/
@@ -471,8 +441,7 @@ static int eta6937_charger_hw_init(struct eta6937_charger_info *info)
 				  ETA6937_REG_TMR_RST_OTG_STAT_MASK);
 	if (ret) {
 		dev_err(info->dev, "feed eta6937 watchdog failed ret = %d\n", ret);
-		//return ret;
-		goto out;
+		return ret;
 	}
 
 	/*input current limit sel*/
@@ -480,41 +449,26 @@ static int eta6937_charger_hw_init(struct eta6937_charger_info *info)
 				  ETA6937_IIN_LIM_SEL << ETA6937_REG_EN_ILIM_2_SHIFT);
 	if (ret) {
 		dev_err(info->dev, "feed eta6937 watchdog failed ret = %d\n", ret);
-		//return ret;
-		goto out;
+		return ret;
 	}
 
 	ret = eta6937_charger_set_termina_vol(info, voltage_max_microvolt);
 	if (ret) {
 		dev_err(info->dev, "set eta6937 terminal vol failed ret = %d\n", ret);
-		//return ret;
-	goto out;
+		return ret;
 	}
 
 	ret = eta6937_charger_set_limit_current(info, info->cur.unknown_cur);
 	if (ret)
 		dev_err(info->dev, "set eta6937 limit current failed ret = %d\n", ret);
 
-out:
 	return ret;
 }
 
-extern void zyt_info_s2(char* s1,char* s2);
-static void charge_ic_zyt_info(struct eta6937_charger_info *info)
-{
-		if (info->role == ETA6937_ROLE_SLAVE) {
-			zyt_info_s2("[CHARGE_SUBIC]:","ETA6937_SLAVE");
-		}else{
-			zyt_info_s2("[CHARGE_IC]:","ETA6937");
-		}
-}	
 static int eta6937_charger_start_charge(struct eta6937_charger_info *info)
 {
 	int ret = 0;
 
-	if(info->role == ETA6937_ROLE_MASTER_DEFAULT)
-	{
-		printk("ETA6937_ROLE_MASTER_DEFAULT start charge_kernel\n");
 	if (info->gpiod) {
 		gpiod_set_value_cansleep(info->gpiod, ENABLE_CHARGE);
 	} else {
@@ -522,18 +476,8 @@ static int eta6937_charger_start_charge(struct eta6937_charger_info *info)
 					 info->charger_pd_mask, 0);
 		if (ret)
 			dev_err(info->dev, "enable eta6937 charge failed ret = %d\n", ret);
-			ret = eta6937_update_bits(info, ETA6937_REG_1, ETA6937_REG_NCE_MASK,0<<2);
-			if (ret)
-				dev_err(info->dev, "disable ETA6937_REG_1 failed ret = %d\n", ret);
 	}
-	}	
-	else if(info->role == ETA6937_ROLE_SLAVE)
-	{
-		printk("ETA6937_ROLE_SLAVE start charge_kernel\n");
-		gpio_set_value(charge_en_gpio, ENABLE_CHARGE);
-	}	
 
-	msleep(200); //ww6 add 
 	return ret;
 }
 
@@ -541,9 +485,6 @@ static void eta6937_charger_stop_charge(struct eta6937_charger_info *info)
 {
 	int ret;
 
-	if(info->role == ETA6937_ROLE_MASTER_DEFAULT)
-	{
-		printk("ETA6937_ROLE_MASTER_DEFAULT stop charge_kernel\n");
 	if (info->gpiod) {
 		gpiod_set_value_cansleep(info->gpiod, DISABLE_CHARGE);
 	} else {
@@ -552,14 +493,6 @@ static void eta6937_charger_stop_charge(struct eta6937_charger_info *info)
 					 info->charger_pd_mask);
 		if (ret)
 			dev_err(info->dev, "disable eta6937 charge failed ret = %d\n", ret);
-			ret = eta6937_update_bits(info, ETA6937_REG_1, ETA6937_REG_NCE_MASK,1<<2);
-			if (ret)
-				dev_err(info->dev, "disable ETA6937_REG_1 failed ret = %d\n", ret);
-		}
-	}else if(info->role == ETA6937_ROLE_SLAVE)
-	{
-		printk("ETA6937_ROLE_SLAVE stop charge_kernel\n");
-		gpio_set_value(charge_en_gpio, DISABLE_CHARGE);
 	}
 }
 
@@ -567,7 +500,6 @@ static int eta6937_charger_set_current(struct eta6937_charger_info *info, u32 cu
 {
 	u8 reg_val;
 	int ret;
-	printk("%s cur : %d\n",__func__,cur);
 
 	/*if ICHG_OFFSET = 1, chg cur + 100mA*/
 	cur -= 100 * ETA6937_REG_ICHG_OFFSET;
@@ -763,13 +695,6 @@ static int eta6937_charger_feed_watchdog(struct eta6937_charger_info *info)
 	if (ret)
 		dev_err(info->dev, "eta6937 feed watchdog failed ret = %d\n", ret);
 
-	if(info->role == ETA6937_ROLE_SLAVE){
-		printk("%s charger watchdong ROLE_SLAVE:dump register\n",__func__);
-		eta6937_dump_register(info);
-	}else{
-		printk("%s charger watchdong ROLE_MASTER:dump register\n",__func__);
-		eta6937_dump_register(info);
-	}
 	return ret;
 }
 
@@ -806,30 +731,8 @@ static void eta6937_charger_work(struct work_struct *data)
 {
 	struct eta6937_charger_info *info =
 		container_of(data, struct eta6937_charger_info, work);
-	int ret;     
 	bool present = eta6937_charger_is_bat_present(info);
-	if (!info) {
-		pr_err("%s:line%d: NULL pointer!!!\n", __func__, __LINE__);
-		return;
-	}
-	if (info->limit)
-		schedule_delayed_work(&info->wdt_work, 0);
-	else
-		cancel_delayed_work_sync(&info->wdt_work);
-	mutex_lock(&info->lock);
-       ret = eta6937_charger_hw_init(info); //ETA6937 enable will reset all reg, so need set first
-               if (ret)
-                       goto out;
-	/*ret = eta6937_charger_start_charge(info);
-		if (ret)
-			goto out;*/
-	if (!info->limit || !present)
-	{		
-		info->charging = false;		
-		eta6937_charger_stop_charge(info);	
-	}
-out:
-       mutex_unlock(&info->lock);
+
 	dev_info(info->dev, "battery present = %d, charger type = %d, limit = %d\n",
 		 present, info->usb_phy->chg_type, info->limit);
 	cm_notify_event(info->psy_usb, CM_EVENT_CHG_START_STOP, NULL);
@@ -843,8 +746,7 @@ static int eta6937_charger_usb_change(struct notifier_block *nb,
 		container_of(nb, struct eta6937_charger_info, usb_notify);
 
 	info->limit = limit;
-	//if (info->role == ETA6937_ROLE_SLAVE)
-		//return NOTIFY_OK;
+
 	pm_wakeup_event(info->dev, ETA6937_WAKE_UP_MS);
 	schedule_work(&info->work);
 	return NOTIFY_OK;
@@ -855,9 +757,9 @@ static int eta6937_charger_usb_get_property(struct power_supply *psy,
 					     union power_supply_propval *val)
 {
 	struct eta6937_charger_info *info = power_supply_get_drvdata(psy);
+	u32 cur, online, health;
 	enum usb_charger_type type;
 	int ret = 0;
-	u32 cur, online, health, enabled = 0;;
 
 	if (!info) {
 		pr_err("%s:line%d: NULL pointer!!!\n", __func__, __LINE__);
@@ -940,20 +842,7 @@ static int eta6937_charger_usb_get_property(struct power_supply *psy,
 		}
 
 		break;
-	case POWER_SUPPLY_PROP_CALIBRATE:	
-		if (info->role == ETA6937_ROLE_MASTER_DEFAULT) {
-			ret = regmap_read(info->pmic, info->charger_pd, &enabled);
-			if (ret) {
-				dev_err(info->dev, "get charge status failed\n");
-				goto out;
-			}
-			val->intval = !(enabled & info->charger_pd_mask);
-		} else if (info->role == ETA6937_ROLE_SLAVE) {
-			if (charge_en_gpio)
-				enabled = gpio_get_value(charge_en_gpio);
-			val->intval = !enabled;
-		}
-		break; //end for calibrate
+
 	default:
 		ret = -EINVAL;
 	}
@@ -1000,23 +889,7 @@ static int eta6937_charger_usb_set_property(struct power_supply *psy,
 		if (ret < 0)
 			dev_err(info->dev, "failed to set terminate voltage\n");
 		break;
-	case POWER_SUPPLY_PROP_CALIBRATE:	
-		ret = 0;
-		if (val->intval == true) {
-			ret =eta6937_charger_start_charge(info);
-			if (ret)
-				dev_err(info->dev, "failed to start charge\n");
-		} else if (val->intval == false)
-			eta6937_charger_stop_charge(info);
 
-		dev_info(info->dev, "POWER_SUPPLY_PROP_CHARGING_ENABLED: %s\n",
-			 val->intval ? "enable" : "disable");
-		break;	//end for calibrate
-	#if defined(ZCFG_TIMER_DUMP_CHARGE_REGISTER)	
-	case POWER_SUPPLY_PROP_DUMP_REGISTER:
-		eta6937_dump_register(info);
-		break;
-	#endif	//end for dump register
 	default:
 		ret = -EINVAL;
 	}
@@ -1033,7 +906,6 @@ static int eta6937_charger_property_is_writeable(struct power_supply *psy,
 	switch (psp) {
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
-	case POWER_SUPPLY_PROP_CALIBRATE:	
 	case POWER_SUPPLY_PROP_STATUS:
 		ret = 1;
 		break;
@@ -1063,7 +935,6 @@ static enum power_supply_property eta6937_usb_props[] = {
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_HEALTH,
 	POWER_SUPPLY_PROP_USB_TYPE,
-	POWER_SUPPLY_PROP_CALIBRATE,	
 };
 
 static const struct power_supply_desc eta6937_charger_desc = {
@@ -1078,17 +949,6 @@ static const struct power_supply_desc eta6937_charger_desc = {
 	.num_usb_types		= ARRAY_SIZE(eta6937_charger_usb_types),
 };
 
-static const struct power_supply_desc eta6937_slave_charger_desc = {
-	.name			= "eta6937_slave_charger",
-	.type			= POWER_SUPPLY_TYPE_USB,
-	.properties		= eta6937_usb_props,
-	.num_properties		= ARRAY_SIZE(eta6937_usb_props),
-	.get_property		= eta6937_charger_usb_get_property,
-	.set_property		= eta6937_charger_usb_set_property,
-	.property_is_writeable	= eta6937_charger_property_is_writeable,
-	.usb_types		= eta6937_charger_usb_types,
-	.num_usb_types		= ARRAY_SIZE(eta6937_charger_usb_types),
-};
 static void eta6937_charger_detect_status(struct eta6937_charger_info *info)
 {
 	int min, max;
@@ -1103,8 +963,6 @@ static void eta6937_charger_detect_status(struct eta6937_charger_info *info)
 
 	usb_phy_get_charger_current(info->usb_phy, &min, &max);
 	info->limit = min;
-	//if (info->role == ETA6937_ROLE_SLAVE)
-		//return;
 	schedule_work(&info->work);
 }
 
@@ -1117,10 +975,8 @@ eta6937_charger_feed_watchdog_work(struct work_struct *work)
 							 wdt_work);
 	int ret;
 
-	ret = eta6937_update_bits(info, ETA6937_REG_0, ETA6937_REG_TMR_RST_OTG_STAT_MASK,
-				  ETA6937_REG_TMR_RST_OTG_STAT_MASK); 
-	if (ret) {
-		dev_err(info->dev, "%s, feed watchdog  failed ret = %d\n", __func__, ret);
+	if (!info) {
+		pr_err("%s:line%d: NULL pointer!!!\n", __func__, __LINE__);
 		return;
 	}
 
@@ -1202,7 +1058,6 @@ static int eta6937_charger_disable_otg(struct regulator_dev *dev)
 		return -EINVAL;
 	}
 
-	mutex_lock(&info->lock);
 	info->otg_enable = false;
 	info->need_reinit = true;
 	cancel_delayed_work_sync(&info->wdt_work);
@@ -1213,18 +1068,12 @@ static int eta6937_charger_disable_otg(struct regulator_dev *dev)
 				   0);
 	if (ret) {
 		dev_err(info->dev, "disable eta6937 otg failed ret = %d\n", ret);
-		//return ret;
-		goto out;
+		return ret;
 	}
 
 	/* Enable charger detection function to identify the charger type */
-	 ret = regmap_update_bits(info->pmic, info->charger_detect,
+	return regmap_update_bits(info->pmic, info->charger_detect,
 				  BIT_DP_DM_BC_ENB, 0);
-	if (ret)
-		dev_err(info->dev, "enable BC1.2 failed\n");
-out:
-	mutex_unlock(&info->lock);
-	return ret;
 }
 
 static int eta6937_charger_vbus_is_enabled(struct regulator_dev *dev)
@@ -1238,17 +1087,14 @@ static int eta6937_charger_vbus_is_enabled(struct regulator_dev *dev)
 		return -EINVAL;
 	}
 
-	mutex_lock(&info->lock);
 	ret = eta6937_read(info, ETA6937_REG_1, &val);
 	if (ret) {
 		dev_err(info->dev, "failed to get eta6937 otg status\n");
-		mutex_unlock(&info->lock);
 		return ret;
 	}
 
 	val &= ETA6937_REG_OPA_MODE_MASK;
 
-	mutex_unlock(&info->lock);
 	return val;
 }
 
@@ -1306,7 +1152,6 @@ static int eta6937_charger_probe(struct i2c_client *client,
 	struct platform_device *regmap_pdev;
 	int ret;
 
-	struct device_node *np = client->dev.of_node;
 	if (!i2c_check_functionality(adapter, I2C_FUNC_SMBUS_BYTE_DATA)) {
 		dev_err(dev, "No support for SMBUS_BYTE_DATA\n");
 		return -ENODEV;
@@ -1324,26 +1169,7 @@ static int eta6937_charger_probe(struct i2c_client *client,
 	INIT_WORK(&info->work, eta6937_charger_work);
 
 	i2c_set_clientdata(client, info);
-	ret = device_property_read_bool(dev, "role-slave");
-	printk("'%s' [WW6ZHY] ret: %d\n",__func__,ret);
-	if (ret)
-		info->role = ETA6937_ROLE_SLAVE;
-	else
-		info->role = ETA6937_ROLE_MASTER_DEFAULT;
-	if (info->role == ETA6937_ROLE_SLAVE) 
-	{
-		ret = of_get_named_gpio(np, "chg-enable-gpios-slave", 0);
-		if (gpio_is_valid(ret)) {
-			charge_en_gpio= ret;
-			ret = gpio_request(charge_en_gpio, "charge enable");
-			if (ret) {
-			}
-			gpio_direction_output(charge_en_gpio,0);
-		} else 
-		{
-			charge_en_gpio = 0;
-		}
-	}
+
 	info->usb_phy = devm_usb_get_phy_by_phandle(dev, "phys", 0);
 	if (IS_ERR(info->usb_phy)) {
 		dev_err(dev, "failed to find USB phy\n");
@@ -1356,13 +1182,10 @@ static int eta6937_charger_probe(struct i2c_client *client,
 		return PTR_ERR(info->edev);
 	}
 
-	if(info->role == ETA6937_ROLE_MASTER_DEFAULT)
-	{
 	ret = eta6937_charger_register_vbus_regulator(info);
 	if (ret) {
 		dev_err(dev, "failed to register vbus regulator.\n");
 		return ret;
-		}
 	}
 
 	regmap_np = of_find_compatible_node(NULL, NULL, "sprd,sc27xx-syscon");
@@ -1378,20 +1201,19 @@ static int eta6937_charger_probe(struct i2c_client *client,
 		return -EINVAL;
 	}
 
-	/*info->gpiod = devm_gpiod_get(dev, "chg-enable", ENABLE_CHARGE);
+	info->gpiod = devm_gpiod_get(dev, "chg-enable", ENABLE_CHARGE);
 	if (IS_ERR(info->gpiod)) {
 		dev_err(dev, "failed to get enable gpio\n");
 		return PTR_ERR(info->gpiod);
-	}*/
+	}
 
-/* 
-ret = of_property_read_u32_index(regmap_np, "reg", 2,
+	ret = of_property_read_u32_index(regmap_np, "reg", 2,
 					 &info->charger_pd);
 	if (ret) {
 		dev_err(dev, "failed to get charger_pd reg\n");
 		return ret;
 	}
-end */
+
 	if (of_device_is_compatible(regmap_np->parent, "sprd,sc2730"))
 		info->charger_pd_mask = ETA6937_DISABLE_PIN_MASK_2730;
 	else if (of_device_is_compatible(regmap_np->parent, "sprd,sc2721"))
@@ -1419,33 +1241,20 @@ end */
 
 	charger_cfg.drv_data = info;
 	charger_cfg.of_node = dev->of_node;
-	if(info->role == ETA6937_ROLE_MASTER_DEFAULT)
-	{
 	info->psy_usb = devm_power_supply_register(dev,
 						   &eta6937_charger_desc,
 						   &charger_cfg);
-	}
-	else if(info->role == ETA6937_ROLE_SLAVE)
-	{
-		info->psy_usb = devm_power_supply_register(dev,
-							   &eta6937_slave_charger_desc,
-							   &charger_cfg);
-	}
 	if (IS_ERR(info->psy_usb)) {
 		dev_err(dev, "failed to register power supply\n");
 		return PTR_ERR(info->psy_usb);
 	}
 
-	mutex_lock(&info->lock);
 	ret = eta6937_charger_hw_init(info);
-	if (ret) {
-		mutex_unlock(&info->lock);
+	if (ret)
 		return ret;
-	}
-	mutex_unlock(&info->lock);
+
 	eta6937_charger_stop_charge(info);
 
-	charge_ic_zyt_info(info);
 	device_init_wakeup(info->dev, true);
 	info->usb_notify.notifier_call = eta6937_charger_usb_change;
 	ret = usb_register_notifier(info->usb_phy, &info->usb_notify);
@@ -1505,7 +1314,7 @@ static int eta6937_charger_suspend(struct device *dev)
 	struct eta6937_charger_info *info = dev_get_drvdata(dev);
 	ktime_t now, add;
 	unsigned int wakeup_ms = ETA6937_WDG_TIMER_MS;
-	int ret;
+
 	if (info->otg_enable || info->limit)
 		/* feed watchdog first before suspend */
 		eta6937_charger_feed_watchdog(info);
@@ -1514,13 +1323,6 @@ static int eta6937_charger_suspend(struct device *dev)
 		return 0;
 
 	cancel_delayed_work_sync(&info->wdt_work);
-
-
-	ret = eta6937_update_bits(info, ETA6937_REG_0,
-				   ETA6937_REG_RESET_MASK,
-				   ETA6937_REG_RESET_MASK);
-	if (ret)
-		dev_warn(info->dev, "reset eta6937 failed before suspend ret = %d\n", ret);
 
 	now = ktime_get_boottime();
 	add = ktime_set(wakeup_ms / MSEC_PER_SEC,
@@ -1533,7 +1335,7 @@ static int eta6937_charger_suspend(struct device *dev)
 static int eta6937_charger_resume(struct device *dev)
 {
 	struct eta6937_charger_info *info = dev_get_drvdata(dev);
-	int ret = 0 ;
+
 	if (!info) {
 		pr_err("%s:line%d: NULL pointer!!!\n", __func__, __LINE__);
 		return -EINVAL;
@@ -1548,13 +1350,6 @@ static int eta6937_charger_resume(struct device *dev)
 
 	alarm_cancel(&info->wdg_timer);
 
-
-	ret = eta6937_update_bits(info, ETA6937_REG_0,
-				   ETA6937_REG_RESET_MASK,
-				   ETA6937_REG_RESET_MASK);
-	if (ret)
-		dev_warn(info->dev, "reset eta6937 failed after resume, ret = %d\n", ret);
-
 	schedule_delayed_work(&info->wdt_work, HZ * 15);
 
 	return 0;
@@ -1568,13 +1363,11 @@ static const struct dev_pm_ops eta6937_charger_pm_ops = {
 
 static const struct i2c_device_id eta6937_i2c_id[] = {
 	{"eta6937_chg", 0},
-	{"eta6937_slave_chg", 0},
 	{}
 };
 
 static const struct of_device_id eta6937_charger_of_match[] = {
 	{ .compatible = "eta,eta6937_chg", },
-	{ .compatible = "eta,eta6937_slave_chg", },
 	{ }
 };
 
